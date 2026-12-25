@@ -1,0 +1,7 @@
+# Never commit anything personal: entries, goals and photos live on the phone only
+lifehub-*.json
+photos/
+node_modules/
+www/
+android/
+*.jks

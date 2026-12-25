@@ -1,0 +1,8 @@
+{
+  "appId": "com.therealadamm.lifehub",
+  "appName": "LifeHub",
+  "webDir": "www",
+  "backgroundColor": "#17100A",
+  "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false },
+  "plugins": { "SystemBars": { "insetsHandling": "css", "initialViewportFitValueHint": "cover", "style": "DARK" } }
+}

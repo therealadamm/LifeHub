@@ -1,0 +1,184 @@
+// All the rules: days, streaks, drifting, pruning, the timeline and tidying. No screen or phone code here.
+
+export const LINE_START = '2027-01-01';
+
+const utc = (d) => Date.parse(d + 'T00:00:00Z');
+const DAY = 86400000;
+export const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(utc(d)) && new Date(utc(d)).toISOString().slice(0, 10) === d;
+export const addDays = (d, n) => new Date(utc(d) + n * DAY).toISOString().slice(0, 10);
+export const daysBetween = (a, b) => Math.round((utc(b) - utc(a)) / DAY);
+const p2 = (n) => String(n).padStart(2, '0');
+// The night ends at 4am, so an entry at 00:30 still belongs to the day that just finished.
+export const today = (now = new Date()) => {
+  const t = new Date(now.getTime() - 4 * 3600000);
+  return `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())}`;
+};
+export const fmt = (d, o) => new Date(utc(d)).toLocaleDateString('en-GB', { timeZone: 'UTC', ...o });
+export const shortDay = (d) => fmt(d, { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+export const yearOf = (d) => Number(d.slice(0, 4));
+export const daysIn = (y) => daysBetween(`${y}-01-01`, `${y + 1}-01-01`);
+export const dayNo = (d) => daysBetween(d.slice(0, 4) + '-01-01', d) + 1;
+export const beforeLine = (d) => d < LINE_START;
+export const dayLabel = (d) => beforeLine(d)
+  ? `${daysBetween(d, LINE_START)} ${daysBetween(d, LINE_START) === 1 ? 'day' : 'days'} until day 1`
+  : `Day ${dayNo(d)} of ${daysIn(yearOf(d))}`;
+
+// Quests belong to a quarter. Before the line starts, that is the first one.
+export const quarter = (d) => { const e = beforeLine(d) ? LINE_START : d; return `${e.slice(0, 4)}-Q${Math.ceil(Number(e.slice(5, 7)) / 3)}`; };
+export const quarterEnd = (q) => { const y = Number(q.slice(0, 4)), n = Number(q.slice(6)); return addDays(n === 4 ? `${y + 1}-01-01` : `${y}-${p2(n * 3 + 1)}-01`, -1); };
+
+// Nights in a row. A night that is still open doesn't break it; yesterday can be filled in one day late.
+export function streak(entries, t) {
+  let d = t, n = 0;
+  if (!entries[d]) d = addDays(d, -1);
+  const late = !entries[d] && !!entries[addDays(d, -1)];
+  if (late) d = addDays(d, -1);
+  while (entries[d]) { n += 1; d = addDays(d, -1); }
+  return { n, late };
+}
+export const canWrite = (entries, d, t) => !entries[d] && (d === t || d === addDays(t, -1));
+
+export function yearStats(entries, y, t) {
+  const start = `${y}-01-01`, end = `${y}-12-31`;
+  const first = Object.keys(entries).filter((d) => d >= start && d <= end).sort()[0];
+  let written = 0, missed = 0;
+  // Days before the very first entry aren't misses: the app wasn't there yet.
+  for (let d = start; d <= end && d <= t; d = addDays(d, 1)) {
+    if (entries[d]) written += 1;
+    else if (first && d > first && d < addDays(t, -1)) missed += 1;
+  }
+  return { written, missed, left: t < start ? daysIn(y) : Math.max(0, daysBetween(t, end) + (entries[t] ? 0 : 1)), first };
+}
+
+// ---- Goals ----
+export const RHYTHMS = [['3x a week', 7], ['Weekly', 14], ['Monthly', 35], ['Any time', 0]];
+const lastLog = (g) => g.logs.reduce((m, l) => (l.d > m ? l.d : m), '');
+export const isDone = (g) => !!g.done || (g.target > 0 && g.logs.length >= g.target);
+const max = (...a) => a.reduce((m, x) => (x && x > m ? x : m), '');
+
+// Drifting = more quiet days than the goal's own rhythm allows. The app decides this; only the user prunes.
+export function drift(g, t) {
+  if (g.pruned || isDone(g) || !g.rhythm) return null;
+  if (g.plan && g.plan >= t) return null;
+  const since = max(lastLog(g), g.start, g.revived, LINE_START);
+  const quiet = daysBetween(since, t);
+  return quiet >= g.rhythm ? { quiet, since, moved: !!lastLog(g) } : null;
+}
+export const nextSaturday = (t) => { const w = new Date(utc(t)).getUTCDay(); return addDays(t, (6 - w + 7) % 7 || 7); };
+
+// ---- Timeline, newest first ----
+export function timeline(db, t) {
+  const rows = [];
+  for (const [d, e] of Object.entries(db.entries)) if (d !== t) rows.push({ kind: 'entry', d, e });
+  for (const ev of Object.values(db.events)) rows.push({ kind: 'release', d: ev.d, name: ev.name, v: ev.v });
+  for (const g of db.goals) {
+    g.logs.forEach((l, i) => rows.push({ kind: 'log', d: l.d, g, i, n: i + 1, note: l.n }));
+    if (g.pruned) rows.push({ kind: 'pruned', d: g.pruned.d, g });
+    if (g.done) rows.push({ kind: 'done', d: g.done, g });
+  }
+  if (t >= LINE_START) rows.push({ kind: 'start', d: LINE_START });
+  const rank = { done: 0, pruned: 1, log: 2, release: 3, entry: 4, start: 5 };
+  rows.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : rank[a.kind] - rank[b.kind] || (b.i ?? 0) - (a.i ?? 0)));
+  const y = addDays(t, -1);
+  // Only offer yesterday once the journal is in use.
+  const late = canWrite(db.entries, y, t) && Object.keys(db.entries).some((d) => d < y) ? [{ kind: 'late', d: y }] : [];
+  const side = db.goals.map((g) => ({ g, drift: drift(g, t) })).filter((x) => x.drift).map((x) => ({ kind: 'drift', d: t, ...x }));
+  const plans = db.goals.filter((g) => !g.pruned && !isDone(g) && g.plan && g.plan >= t).sort((a, b) => (a.plan < b.plan ? -1 : 1)).map((g) => ({ kind: 'plan', d: t, g }));
+  return [{ kind: 'today', d: t }, ...side, ...plans, ...late, ...rows];
+}
+
+// One event per project per day, so ten builds in an evening stay one dot on the line.
+export function addReleases(events, id, name, releases) {
+  for (const r of [...releases].sort((a, b) => (a.at < b.at ? -1 : 1))) {
+    const d = today(new Date(r.at));
+    if (isDay(d)) events[`${id}|${d}`] = { d, name, v: r.v };
+  }
+  return events;
+}
+
+export const PROMPTS = [
+  'What stuck with you today?', 'What made today different?', 'What did you get done today?', 'Who did you talk to today?',
+  'What do you want to remember?', 'What was hard today?', 'What made you laugh today?',
+];
+export const promptFor = (d) => PROMPTS[((daysBetween(LINE_START, d) % 7) + 7) % 7];
+
+export function search(entries, q) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return Object.entries(entries).filter(([, e]) => words.every((w) => e.text.toLowerCase().includes(w))).sort((a, b) => (a[0] < b[0] ? 1 : -1));
+}
+
+// On-phone tidy: drops um/uh and doubled words, fixes capitals and full stops. Never adds or reorders words.
+const FILLER = /(^|[\s,])(?:um+|uh+|uhm+|erm+|hmm+)(?=[\s,.!?]|$),?/gi;
+export function tidy(raw) {
+  let s = raw.replace(/\s+/g, ' ').trim();
+  s = s.replace(FILLER, '$1').replace(FILLER, '$1').replace(/ {2,}/g, ' ').trim();
+  s = s.replace(/\b(i|the|a|and|to|then|but|so|it|we|was|my|in)(?: \1\b)+/gi, '$1');
+  s = s.replace(/^(?:okay|ok|so|alright)(?:,? (?:okay|ok|so|yeah))*,? (?=\S)/i, '');
+  s = s.replace(/\bi\b(?=['’\s,.!?]|$)/g, 'I');
+  s = s.replace(/\s+([,.!?])/g, '$1').replace(/,{2,}/g, ',').replace(/^[,\s]+/, '').replace(/ {2,}/g, ' ').trim();
+  s = s.replace(/(^|[.!?]\s+)(\p{Ll})/gu, (m, a, b) => a + b.toUpperCase());
+  if (s && !/[.!?…]$/.test(s)) s += '.';
+  return s;
+}
+
+// ---- Files coming in (backup or starter). Anything malformed is dropped, never trusted. ----
+const str = (v, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
+const day = (v) => (typeof v === 'string' && isDay(v) ? v : null);
+const int = (v, hi) => (Number.isFinite(v) ? Math.min(hi, Math.max(0, Math.floor(v))) : 0);
+const list = (v) => (Array.isArray(v) ? v : []);
+const safeId = (v) => (/^[\w-]{1,40}$/.test(v) ? v : null);
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+export function cleanGoal(g) {
+  return {
+    id: safeId(g.id) || uid(), title: str(g.title, 120), unit: str(g.unit, 30), target: int(g.target, 9999), rhythm: int(g.rhythm, 365),
+    quest: /^\d{4}-Q[1-4]$/.test(g.quest) ? g.quest : null, start: day(g.start) || LINE_START, revived: day(g.revived), plan: day(g.plan), done: day(g.done),
+    pruned: g.pruned && day(g.pruned.d) ? { d: g.pruned.d, why: str(g.pruned.why, 500) } : null,
+    logs: list(g.logs).filter((l) => l && day(l.d)).map((l) => ({ d: l.d, n: str(l.n, 500) })).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)),
+  };
+}
+export function cleanProject(p) {
+  return {
+    id: safeId(p.id) || uid(), name: str(p.name, 60), repo: /^[\w.-]{1,100}$/.test(p.repo) ? p.repo : '',
+    status: ['Live', 'Building', 'Paused'].includes(p.status) ? p.status : 'Building', v: str(p.v, 30), next: str(p.next, 300), updated: str(p.updated, 30),
+    log: list(p.log).filter(Boolean).slice(0, 8).map((l) => ({ d: day(l.d) || '', t: str(l.t, 200) })),
+  };
+}
+
+export const EMPTY = () => ({
+  v: 1, install: uid(), welcomed: false, entries: {}, goals: [], events: {},
+  projects: [['TrenOk', 'LRT-Kelana-Jaya-Alert', 'Live'], ['FinanceHub', 'Finance-Hub', 'Live'], ['Notes', 'Notes', 'Live'], ['FitnessHub', 'FitnessHub', 'Live'], ['Guitar coach', 'guitar', 'Building'], ['LifeHub', 'LifeHub', 'Building']]
+    .map(([name, repo, status]) => cleanProject({ id: repo, name, repo, status })),
+  settings: { remind: true, time: '22:30', lock: false, lang: 'en-US' },
+});
+
+// Joins a file into what's already here. Nothing already on the phone is lost: the newer copy of a day wins.
+export function merge(db, file) {
+  if (!file || file.app !== 'LifeHub' || typeof file.entries !== 'object') throw new Error("That isn't a LifeHub file");
+  const out = structuredClone(db);
+  for (const [d, e] of Object.entries(file.entries ?? {})) {
+    if (!isDay(d) || !e || typeof e.text !== 'string') continue;
+    const at = Number.isFinite(e.at) ? e.at : 0;
+    if (!out.entries[d] || at > out.entries[d].at) out.entries[d] = { text: str(e.text, 50000), raw: str(e.raw, 50000), photo: safeId(e.photo), at };
+  }
+  for (const raw of list(file.goals)) {
+    if (!raw || !str(raw.title)) continue;
+    const g = cleanGoal(raw), i = out.goals.findIndex((x) => x.id === g.id);
+    if (i < 0) out.goals.push(g);
+    else {
+      const seen = new Set(out.goals[i].logs.map((l) => l.d + l.n));
+      const logs = [...out.goals[i].logs, ...g.logs.filter((l) => !seen.has(l.d + l.n))].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+      out.goals[i] = { ...out.goals[i], logs };
+    }
+  }
+  for (const raw of list(file.projects)) {
+    if (!raw || !str(raw.name)) continue;
+    const p = cleanProject(raw), i = out.projects.findIndex((x) => x.id === p.id);
+    if (i < 0) out.projects.push(p); else if (!out.projects[i].next) out.projects[i] = p;
+  }
+  for (const ev of Object.entries(file.events ?? {})) if (ev[1] && day(ev[1].d)) out.events[str(ev[0], 80)] ??= { d: ev[1].d, name: str(ev[1].name, 60), v: str(ev[1].v, 30) };
+  out.welcomed = true;
+  return out;
+}
+export const exportFile = (db) => JSON.stringify({ app: 'LifeHub', savedAt: new Date().toISOString(), ...db });
