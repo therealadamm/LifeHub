@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import * as c from './core.js';
 
+process.env.TZ = 'Asia/Kuala_Lumpur'; // the build server runs on UTC
+
 const entries = (...days) => Object.fromEntries(days.map((d) => [d, { text: 'x', at: 1 }]));
 const goal = (o) => c.cleanGoal({ id: 'g', title: 'Swim', rhythm: 14, start: '2027-01-01', ...o });
 
