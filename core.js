@@ -53,12 +53,25 @@ export function yearStats(entries, y, t) {
 // ---- Goals ----
 export const RHYTHMS = [['3x a week', 7], ['Weekly', 14], ['Monthly', 35], ['Any time', 0]];
 const lastLog = (g) => g.logs.reduce((m, l) => (l.d > m ? l.d : m), '');
-export const isDone = (g) => !!g.done || (g.target > 0 && g.logs.length >= g.target);
+// The Journal goal counts itself from the entries; every other goal counts its logs.
+export const count = (g) => (g.auto ? g.n ?? 0 : g.logs.length);
+export const isDone = (g) => !!g.done || (g.target > 0 && count(g) >= g.target);
+export function countJournal(db) {
+  const n = Object.keys(db.entries).filter((d) => d >= LINE_START).length;
+  for (const g of db.goals) if (g.auto) g.n = n;
+  return db;
+}
+export const AREAS = ['Career', 'Financial', 'Health', 'Personal', 'Relationship', 'Religion'];
+// Every category in order, even empty ones, with its goals from most to least important.
+export function byArea(goals) {
+  const extra = [...new Set(goals.map((g) => g.area || 'Other'))].filter((a) => !AREAS.includes(a)).sort();
+  return [...AREAS, ...extra].map((area) => ({ area, goals: goals.filter((g) => (g.area || 'Other') === area).sort((a, b) => (a.rank || 9) - (b.rank || 9)) }));
+}
 const max = (...a) => a.reduce((m, x) => (x && x > m ? x : m), '');
 
 // Drifting = more quiet days than the goal's own rhythm allows. The app decides this; only the user prunes.
 export function drift(g, t) {
-  if (g.pruned || isDone(g) || !g.rhythm) return null;
+  if (g.pruned || g.auto || isDone(g) || !g.rhythm) return null;
   if (g.plan && g.plan >= t) return null;
   const since = max(lastLog(g), g.start, g.revived, LINE_START);
   const quiet = daysBetween(since, t);
@@ -132,7 +145,7 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 
 export function cleanGoal(g) {
   return {
-    id: safeId(g.id) || uid(), title: str(g.title, 120), unit: str(g.unit, 30), target: int(g.target, 9999), rhythm: int(g.rhythm, 365),
+    id: safeId(g.id) || uid(), title: str(g.title, 120), unit: str(g.unit, 30), area: str(g.area, 30), rank: int(g.rank, 4), auto: g.auto === true, target: int(g.target, 9999), rhythm: int(g.rhythm, 365),
     quest: /^\d{4}-Q[1-4]$/.test(g.quest) ? g.quest : null, start: day(g.start) || LINE_START, revived: day(g.revived), plan: day(g.plan), done: day(g.done),
     pruned: g.pruned && day(g.pruned.d) ? { d: g.pruned.d, why: str(g.pruned.why, 500) } : null,
     logs: list(g.logs).filter((l) => l && day(l.d)).map((l) => ({ d: l.d, n: str(l.n, 500) })).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)),
@@ -162,6 +175,9 @@ export function merge(db, file) {
     const at = Number.isFinite(e.at) ? e.at : 0;
     if (!out.entries[d] || at > out.entries[d].at) out.entries[d] = { text: str(e.text, 50000), raw: str(e.raw, 50000), photo: safeId(e.photo), at };
   }
+  // A starter file can swap out goals from an earlier one, but only those that were never used.
+  const old = list(file.replaces);
+  out.goals = out.goals.filter((g) => !old.includes(g.id) || g.logs.length || g.done || g.pruned || g.plan);
   for (const raw of list(file.goals)) {
     if (!raw || !str(raw.title)) continue;
     const g = cleanGoal(raw), i = out.goals.findIndex((x) => x.id === g.id);
@@ -169,7 +185,7 @@ export function merge(db, file) {
     else {
       const seen = new Set(out.goals[i].logs.map((l) => l.d + l.n));
       const logs = [...out.goals[i].logs, ...g.logs.filter((l) => !seen.has(l.d + l.n))].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
-      out.goals[i] = { ...out.goals[i], logs };
+      out.goals[i] = { ...out.goals[i], logs, area: out.goals[i].area || g.area, rank: out.goals[i].rank || g.rank };
     }
   }
   for (const raw of list(file.projects)) {
@@ -179,6 +195,6 @@ export function merge(db, file) {
   }
   for (const ev of Object.entries(file.events ?? {})) if (ev[1] && day(ev[1].d)) out.events[str(ev[0], 80)] ??= { d: ev[1].d, name: str(ev[1].name, 60), v: str(ev[1].v, 30) };
   out.welcomed = true;
-  return out;
+  return countJournal(out);
 }
 export const exportFile = (db) => JSON.stringify({ app: 'LifeHub', savedAt: new Date().toISOString(), ...db });

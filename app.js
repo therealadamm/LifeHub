@@ -17,11 +17,12 @@ const seg = (act, opts, now) => `<div class="seg">${opts.map(([v, l]) => btn(act
 let db;
 let broken = false; // true when saved data couldn't be read: never write over it
 let t = c.today();
-const S = { tab: 'line', view: 'line', shown: 60, open: null, filter: 'All', sheet: null, j: null, locked: false, q: '', gh: { busy: false, err: '' }, backupErr: '' };
+const S = { tab: 'line', view: 'line', shown: 60, goals: localStorage.getItem('lh.goals') ?? 'all', open: null, filter: 'All', sheet: null, j: null, locked: false, q: '', gh: { busy: false, err: '' }, backupErr: '' };
 
 // ---- Saving ----
 let backupTimer;
 async function commit(message, undo) {
+  c.countJournal(db);
   try {
     await store.save(db);
   } catch (e) {
@@ -55,15 +56,17 @@ function change(message, fn) {
 }
 
 // ---- Screens ----
+const urls = new Map(); // photos already opened this session
 const goal = (id) => db.goals.find((g) => g.id === id);
-const progress = (g) => (g.target ? `${g.logs.length} of ${g.target} ${g.unit}` : g.logs.length ? `${g.logs.length} ${g.logs.length === 1 ? 'time' : 'times'}` : 'Not started');
-const photoTag = (id, cls, alt) => `<img class="${cls}" data-photo="${esc(id)}" alt="${alt}">`;
+const progress = (g) => (g.target ? `${c.count(g)} of ${g.target} ${g.unit}` : g.logs.at(-1)?.n ? g.logs.at(-1).n : g.logs.length ? `${g.logs.length} ${g.logs.length === 1 ? 'time' : 'times'}` : 'Not started');
+const photoTag = (id, cls, alt) => `<img class="${cls}" data-photo="${esc(id)}" ${urls.has(id) ? `src="${urls.get(id)}"` : ''} alt="${alt}">`;
 
 function rowHtml(r) {
   const label = (s, cls = '') => `<span class="mono ${cls}">${s}</span>`;
   const day = label(c.shortDay(r.d) + (c.yearOf(r.d) !== c.yearOf(t) ? ` ${c.yearOf(r.d)}` : ''));
   switch (r.kind) {
-    case 'today': return `<div class="row" data-node="today">${label(c.beforeLine(t) ? 'Tonight, warming up' : 'Tonight')}<b>${db.entries[t] ? (c.beforeLine(t) ? 'Written' : `Day ${c.dayNo(t)} is on the line`) : 'Not written yet'}</b></div>`;
+    case 'today': if (db.entries[t]) return btn('entrySheet', `<span class="grow">${label(c.beforeLine(t) ? 'Tonight, warming up' : 'Tonight')}<span class="clip">${esc(db.entries[t].text)}</span></span>${db.entries[t].photo ? photoTag(db.entries[t].photo, 'thumb', 'Photo from tonight') : ''}`, 'row wide', `data-node="today" data-d="${t}"`);
+      return `<div class="row" data-node="today">${label(c.beforeLine(t) ? 'Tonight, warming up' : 'Tonight')}<b>Not written yet</b></div>`;
     case 'drift': return `<div class="row" data-node="drift" data-goal="${r.g.id}"><button class="drift" data-act="driftSheet" data-id="${r.g.id}">${label('Branching off', 'hot')}<b>${esc(r.g.title)}</b><span class="soft">Quiet for ${r.drift.quiet} days. Log it or prune it</span></button></div>`;
     case 'plan': return btn('goalSheet', `${label('Planned', 'teal')}<b>${esc(r.g.title)}</b><span class="soft">${r.g.plan === t ? 'Today' : c.fmt(r.g.plan, { weekday: 'long', day: 'numeric', month: 'long' })}</span>`, 'row', `data-node="plan" data-id="${r.g.id}"`);
     case 'late': return btn('write', `${label('Yesterday, still open')}<b>Write ${c.fmt(r.d, { weekday: 'long' })}, one day late</b>`, 'row', `data-node="late" data-d="${r.d}"`);
@@ -82,12 +85,12 @@ function lineScreen() {
   const bar = written
     ? `<span class="grow"><b>${st.n > 1 ? `${st.n} nights in a row` : 'Tonight is written'}</b><span>Tap to read tonight's entry</span></span><i>${icon('check', 26)}</i>`
     : `<span class="grow"><b>How was today?</b><span>${st.n > 1 ? (st.late ? `Write yesterday too and keep your ${st.n} nights` : `${st.n} nights in a row. Keep it going`) : 'One minute of talking is enough'}</span></span><i>${icon('mic', 26)}</i>`;
-  return `<main class="scroll" id="scroll" ${S.view === 'line' ? 'style="padding-bottom:calc(var(--bottom) + 212px)"' : ''}>
+  return `<main class="scroll" id="scroll" ${S.view !== 'year' ? 'style="padding-bottom:calc(var(--bottom) + 212px)"' : ''}>
     <header class="top"><div><p class="mono">${c.dayLabel(t)}</p><h1 class="date">${c.fmt(t, { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '')}</h1></div>${btn('settings', icon('gear'), 'round', 'aria-label="Settings"')}</header>
-    ${seg('view', [['line', 'Line'], ['year', 'Whole year']], S.view)}
-    ${S.view === 'line' ? `<div class="line" id="line">${rows.slice(0, S.shown).map(rowHtml).join('')}${rows.length > S.shown ? btn('older', 'Show older', 'link pad') : ''}</div>` : yearHtml()}
+    ${seg('view', [['line', 'Line'], ['journal', 'Journal'], ['year', 'Year']], S.view)}
+    ${S.view === 'line' ? `<div class="line" id="line">${rows.slice(0, S.shown).map(rowHtml).join('')}${rows.length > S.shown ? btn('older', 'Show older', 'link pad') : ''}</div>` : S.view === 'journal' ? journalPage() : yearHtml()}
   </main>
-  ${S.view === 'line' ? btn(written ? 'entrySheet' : 'write', bar, `tonight ${written ? 'quiet' : ''}`, `data-d="${t}"`) : ''}`;
+  ${S.view !== 'year' ? btn(written ? 'entrySheet' : 'write', bar, `tonight ${written ? 'quiet' : ''}`, `data-d="${t}"`) : ''}`;
 }
 
 function yearHtml() {
@@ -100,38 +103,48 @@ function yearHtml() {
   }).join('');
   return `<div class="year"><p class="big">${s.written}</p><p class="soft">${s.written === 1 ? 'day' : 'days'} written, ${s.missed} missed, ${s.left} to go</p>
     <div class="months">${months}</div>
-    <p class="legend"><span><i class="on"></i>Written</span><span><i class="miss"></i>Missed</span><span><i></i>Ahead</span></p>
-    <label class="field">Search your journal<input id="q" type="search" value="${esc(S.q)}" placeholder="A word, a name, a place" autocomplete="off"></label>
-    <div id="found">${foundHtml()}</div></div>`;
+    <p class="legend"><span><i class="on"></i>Written</span><span><i class="miss"></i>Missed</span><span><i></i>Ahead</span></p></div>`;
+}
+// Every entry in full, newest first. Search filters the same list.
+function journalPage() {
+  return Object.keys(db.entries).length ? `<label class="field search">Search your journal<input id="q" type="search" value="${esc(S.q)}" placeholder="A word, a name, a place" autocomplete="off"></label><div id="found">${foundHtml()}</div>`
+    : '<p class="empty">Everything you write shows up here, so you can read it back any time.</p>';
 }
 const dayState = (d, first) => (db.entries[d] ? 'on' : d === t ? 'now' : first && d > first && d < c.addDays(t, -1) ? 'miss' : '');
 function foundHtml() {
-  if (!S.q.trim()) return '';
-  const hits = c.search(db.entries, S.q);
-  return hits.length ? hits.slice(0, 50).map(([d, e]) => btn('entrySheet', `<span class="mono">${c.shortDay(d)} ${c.yearOf(d)}</span><span class="clip">${esc(e.text)}</span>`, 'hit', `data-d="${d}"`)).join('') : `<p class="soft">Nothing with "${esc(S.q)}" yet</p>`;
+  const hits = S.q.trim() ? c.search(db.entries, S.q) : Object.entries(db.entries).sort((a, b) => (a[0] < b[0] ? 1 : -1));
+  if (!hits.length) return `<p class="empty">Nothing with "${esc(S.q)}" yet</p>`;
+  let month = '';
+  return hits.slice(0, S.shown).map(([d, e]) => {
+    const head = d.slice(0, 7) === month ? '' : `<h2 class="part">${c.fmt(d, { month: 'long', year: 'numeric' })}</h2>`;
+    month = d.slice(0, 7);
+    return `${head}${btn('entrySheet', `<span class="mono">${c.fmt(d, { weekday: 'long', day: 'numeric' })}${c.beforeLine(d) ? '' : `, day ${c.dayNo(d)}`}</span>${e.photo ? photoTag(e.photo, 'full', 'Photo from this day') : ''}<span class="clip long">${esc(e.text)}</span>`, 'hit', `data-d="${d}"`)}`;
+  }).join('') + (hits.length > S.shown ? btn('older', 'Show older', 'link') : '');
 }
 
 function questCard(g, lead) {
   const done = c.isDone(g), bars = Math.min(g.target, 13);
   return `<article class="quest ${lead ? 'lead' : ''}"><div class="between"><button class="grow" data-act="goalSheet" data-id="${g.id}"><h2>${esc(g.title)}</h2><span>${progress(g)}</span></button>
-    ${btn(done ? 'goalSheet' : 'log', icon(done ? 'check' : 'plus', 22), `plus ${done ? 'full' : ''}`, `data-id="${g.id}" aria-label="${done ? `${esc(g.title)} is done` : `Log ${esc(g.title)} today`}"`)}</div>
-    ${bars ? `<div class="bars" aria-hidden="true">${Array.from({ length: bars }, (_, i) => `<i class="${i < Math.floor(g.logs.length / g.target * bars + 0.001) ? 'on' : ''}"></i>`).join('')}</div>` : ''}</article>`;
+    ${g.auto && !done ? '' : btn(done ? 'goalSheet' : 'log', icon(done ? 'check' : 'plus', 22), `plus ${done ? 'full' : ''}`, `data-id="${g.id}" aria-label="${done ? `${esc(g.title)} is done` : `Log ${esc(g.title)} today`}"`)}</div>
+    ${bars ? `<div class="bars" aria-hidden="true">${Array.from({ length: bars }, (_, i) => `<i class="${i < Math.floor(c.count(g) / g.target * bars + 0.001) ? 'on' : ''}"></i>`).join('')}</div>` : ''}</article>`;
 }
+const RANK = ['', '1st', '2nd', '3rd', '4th'];
 function goalRow(g) {
   const d = c.drift(g, t), done = c.isDone(g);
-  const note = g.pruned ? 'pruned' : done ? 'done' : d ? 'drifting' : g.plan >= t && g.plan ? c.fmt(g.plan, { weekday: 'short' }) : g.logs.length ? progress(g) : '';
-  return `<div class="goal">${g.pruned ? '' : btn('tick', done ? icon('check', 14, 3) : '', `tick ${done ? 'on' : ''}`, `data-id="${g.id}" aria-pressed="${done}" aria-label="${esc(g.title)} done"`)}
-    <button class="grow between" data-act="goalSheet" data-id="${g.id}"><span class="${done || g.pruned ? 'soft' : ''}">${esc(g.title)}</span><span class="mono ${d ? 'hot' : ''}">${esc(note)}</span></button></div>`;
+  const note = g.pruned ? `Pruned ${c.shortDay(g.pruned.d)}` : done ? 'Done' : d ? `Drifting, quiet for ${d.quiet} days` : g.plan && g.plan >= t ? `Planned for ${c.fmt(g.plan, { weekday: 'long' })}` : g.target || g.logs.length ? progress(g) : '';
+  return `<div class="goal r${g.pruned ? 0 : g.rank || 0}">${g.pruned ? '' : g.auto ? `<span class="tick ${done ? 'on' : ''}">${done ? icon('check', 14, 3) : ''}</span>` : btn('tick', done ? icon('check', 14, 3) : '', `tick ${done ? 'on' : ''}`, `data-id="${g.id}" aria-pressed="${done}" aria-label="${esc(g.title)} done"`)}
+    <button class="grow between" data-act="goalSheet" data-id="${g.id}"><span class="grow"><span class="name ${done || g.pruned ? 'soft' : ''}">${esc(g.title)}</span>${note ? `<span class="sub ${d ? 'hot' : 'soft'}">${esc(note)}</span>` : ''}</span>${g.rank && !g.pruned ? `<span class="rank">${RANK[g.rank]}</span>` : ''}</button></div>`;
 }
 function goalsScreen() {
-  const q = c.quarter(t), live = db.goals.filter((g) => !g.pruned), quests = live.filter((g) => g.quest === q);
-  const rest = live.filter((g) => g.quest !== q && !c.isDone(g)), done = live.filter((g) => g.quest !== q && c.isDone(g)), pruned = db.goals.filter((g) => g.pruned);
-  const left = c.daysBetween(t, c.quarterEnd(q));
-  const part = (title, list) => (list.length ? `<h2 class="part">${title}</h2>${list.map(goalRow).join('')}` : '');
-  return `<main class="scroll" id="scroll"><header class="top"><div><p class="mono">${c.beforeLine(t) ? `Starts in ${c.daysBetween(t, c.LINE_START)} ${c.daysBetween(t, c.LINE_START) === 1 ? 'day' : 'days'}` : left ? `${left} ${left === 1 ? 'day' : 'days'} left in this quarter` : 'Last day of this quarter'}</p><h1>90-day quests</h1></div>${btn('goalForm', icon('plus'), 'round', 'aria-label="Add a goal"')}</header>
-    ${quests.map((g, i) => questCard(g, i === 0)).join('') || `<p class="empty">${db.goals.length ? 'No quests this quarter. Open a goal and make it a 90-day quest.' : 'Add your 2027 goals here. Pick two or three as quests for the first 90 days.'}</p>`}
-    ${db.goals.length ? '' : btn('goalForm', 'Add a goal', 'main')}
-    ${part(`Rest of ${q.slice(0, 4)}`, rest)}${part('Done', done)}${part('Pruned', pruned)}</main>`;
+  const q = c.quarter(t), y = q.slice(0, 4), live = db.goals.filter((g) => !g.pruned), quests = live.filter((g) => g.quest === q).sort((a, b) => (c.isDone(a) - c.isDone(b)));
+  const pruned = db.goals.filter((g) => g.pruned), left = c.daysBetween(t, c.quarterEnd(q)), wait = c.daysBetween(t, c.LINE_START);
+  const doneN = live.filter(c.isDone).length, all = S.goals === 'all';
+  const top = c.beforeLine(t) ? `Starts in ${wait} ${wait === 1 ? 'day' : 'days'}` : all ? `${doneN} of ${live.length} done` : left ? `${left} ${left === 1 ? 'day' : 'days'} left in this quarter` : 'Last day of this quarter';
+  const areas = c.byArea(live).map(({ area, goals }) => `<section class="area"><div class="between"><h2>${esc(area)}</h2>${btn('goalForm', icon('plus', 20), 'mini', `data-area="${esc(area)}" aria-label="Add a goal to ${esc(area)}"`)}</div>${goals.map(goalRow).join('') || '<p class="soft none">Nothing here yet</p>'}</section>`).join('');
+  const cards = quests.map((g, i) => questCard(g, i === 0)).join('') || '<p class="empty">No quests this quarter. Open a goal, tap Edit and make it a 90-day quest.</p>';
+  return `<main class="scroll" id="scroll"><header class="top"><div><p class="mono">${top}</p><h1>${all ? `${y} goals` : '90-day quests'}</h1></div>${btn('goalForm', icon('plus'), 'round', 'aria-label="Add a goal"')}</header>
+    ${seg('goalView', [['all', 'All goals'], ['quests', '90-day quests']], S.goals)}
+    ${all ? areas + (pruned.length ? `<section class="area"><h2 class="lone">Pruned</h2>${pruned.map(goalRow).join('')}</section>` : '') : `<div class="cards">${cards}</div>`}</main>`;
 }
 
 const ago = (iso) => {
@@ -158,11 +171,11 @@ function projectsScreen() {
 const TABS = [['line', 'Timeline'], ['goals', 'Goals'], ['projects', 'Projects']];
 function render() {
   if (broken) return;
-  const base = $('#base'), key = S.locked ? 'lock' : db.welcomed ? S.tab + S.view : 'hello', same = base.dataset.key === key, top = $('#scroll')?.scrollTop ?? 0;
+  const base = $('#base'), key = S.locked ? 'lock' : db.welcomed ? S.tab + S.view + S.goals : 'hello', same = base.dataset.key === key, top = $('#scroll')?.scrollTop ?? 0;
   base.dataset.key = key;
   if (S.locked) base.innerHTML = `<main class="gate"><span class="seal">${icon('lock', 40)}</span><h1>LifeHub is locked</h1>${btn('unlock', 'Unlock', 'main')}${db.entries[t] ? '' : btn('write', 'Just write tonight', 'plain', `data-d="${t}"`)}</main>`;
   else if (!db.welcomed) base.innerHTML = `<main class="gate start"><svg viewBox="0 0 390 300" aria-hidden="true"><g fill="none" stroke-width="30"><path d="M-40 280C190 280 160 60 430 60" stroke="#F59A2E"/><path d="M-40 310C190 310 160 90 430 90" stroke="#B9471F"/><path d="M-40 340C190 340 160 120 430 120" stroke="#7A2F17"/></g></svg><h1>One line for your whole year</h1><p>Your journal, goals and projects, kept on this phone only.</p>${btn('begin', 'Start my line', 'main')}${btn('restore', 'I have a LifeHub file', 'plain')}</main>`;
-  else base.innerHTML = `${{ line: lineScreen, goals: goalsScreen, projects: projectsScreen }[S.tab]()}<div class="fade ${S.tab === 'line' && S.view === 'line' ? 'tall' : ''}"></div>
+  else base.innerHTML = `${{ line: lineScreen, goals: goalsScreen, projects: projectsScreen }[S.tab]()}<div class="fade ${S.tab === 'line' && S.view !== 'year' ? 'tall' : ''}"></div>
     <nav aria-label="Main">${TABS.map(([id, l]) => btn('tab', `${icon(id)}<span>${l}</span>`, '', `data-v="${id}" ${S.tab === id ? 'aria-current="page"' : ''}`)).join('')}</nav>`;
   if (same && $('#scroll')) $('#scroll').scrollTop = top;
   drawLine();
@@ -214,7 +227,6 @@ function drawLine() {
 }
 
 // Photos load only when their row comes near the screen.
-const urls = new Map();
 const near = new IntersectionObserver((seen) => seen.forEach(async ({ isIntersecting, target }) => {
   if (!isIntersecting) return;
   near.unobserve(target);
@@ -251,15 +263,17 @@ const sheetBody = {
   goal({ id, sure }) {
     const g = goal(id), done = c.isDone(g), pace = c.RHYTHMS.find(([, n]) => n === g.rhythm)?.[0];
     if (sure) return `<h2>Delete ${esc(g.title)}?</h2><p>This removes it and all ${g.logs.length} logs from the line. Pruning keeps the history.</p>${btn('deleteGoal', 'Delete it', 'danger', `data-id="${id}"`)}${btn('sheet', 'Keep it', 'plain', 'data-k="sure" data-v=""')}`;
-    return `<p class="mono">${g.pruned ? `Pruned ${c.shortDay(g.pruned.d)}` : g.rhythm ? `${pace ?? 'Own rhythm'}, drifts after ${g.rhythm} quiet days` : 'Any time, never drifts'}</p><h2>${esc(g.title)}</h2><p>${esc(g.pruned?.why || progress(g))}</p>
-      ${g.pruned ? btn('revive', 'Bring it back', 'main', `data-id="${id}"`) : done ? '' : `<label class="field">Note (optional)<input id="note" maxlength="500" autocomplete="off"></label>${btn('log', 'Log it today', 'main', `data-id="${id}"`)}`}
+    return `${g.area || g.rank ? `<p class="mono">${esc([g.area, g.rank && `${RANK[g.rank]} priority`].filter(Boolean).join(', '))}</p>` : ''}<p class="mono">${g.auto ? 'Counts your journal' : g.pruned ? `Pruned ${c.shortDay(g.pruned.d)}` : g.rhythm ? `${pace ?? 'Own rhythm'}, drifts after ${g.rhythm} quiet days` : 'Any time, never drifts'}</p><h2>${esc(g.title)}</h2><p>${esc(g.pruned?.why || progress(g))}</p>
+      ${g.pruned ? btn('revive', 'Bring it back', 'main', `data-id="${id}"`) : done ? '' : g.auto ? '<p class="soft">Goes up by itself each night you write, from 1 January.</p>' : `<label class="field">Note (optional)<input id="note" maxlength="500" autocomplete="off"></label>${btn('log', 'Log it today', 'main', `data-id="${id}"`)}`}
       ${g.logs.length ? `<div class="logs">${g.logs.map((l, i) => ({ ...l, i })).reverse().slice(0, 30).map((l) => `<div class="log"><span class="mono">${c.fmt(l.d, { day: 'numeric', month: 'short' })}</span><span class="grow">${esc(l.n) || 'Logged'}</span>${btn('unlog', icon('x', 16), 'mini', `data-id="${id}" data-i="${l.i}" aria-label="Remove this log"`)}</div>`).join('')}</div>` : ''}
       <div class="two">${btn('goalForm', 'Edit', 'plain', `data-id="${id}"`)}${g.pruned || done ? btn('sheet', 'Delete', 'plain', 'data-k="sure" data-v="1"') : btn('pruneSheet', 'Prune', 'plain', `data-id="${id}"`)}</div>${g.pruned || done ? '' : btn('sheet', 'Delete instead', 'link', 'data-k="sure" data-v="1"')}`;
   },
   goalForm: ({ f }) => `<h2>${f.id ? 'Edit goal' : 'New goal'}</h2><label class="field">Goal<input data-f="title" value="${esc(f.title)}" maxlength="120" placeholder="Learn freestyle" autocomplete="off"></label>
-      <div class="two"><label class="field">How many (optional)<input data-f="target" value="${f.target || ''}" inputmode="numeric" maxlength="4" placeholder="11"></label><label class="field">Of what<input data-f="unit" value="${esc(f.unit)}" maxlength="30" placeholder="chapters" autocapitalize="off" autocomplete="off"></label></div>
+      <p class="label">Category</p><div class="chips">${[...new Set([...c.AREAS, ...db.goals.map((g) => g.area).filter(Boolean)])].map((a) => btn('area', esc(a), 'chip', `data-v="${esc(a)}" aria-pressed="${f.area === a}"`)).join('')}</div>
+      <p class="label">Priority in that category</p><div class="chips">${[1, 2, 3, 4].map((n) => btn('rank', RANK[n], `chip r${n}`, `data-v="${n}" aria-pressed="${f.rank === n}"`)).join('')}</div>
+      ${f.auto ? '' : `<div class="two"><label class="field">How many (optional)<input data-f="target" value="${f.target || ''}" inputmode="numeric" maxlength="4" placeholder="11"></label><label class="field">Of what<input data-f="unit" value="${esc(f.unit)}" maxlength="30" placeholder="chapters" autocapitalize="off" autocomplete="off"></label></div>
       <p class="label">How often should it move?</p><div class="chips">${c.RHYTHMS.map(([l, n]) => btn('rhythm', l, 'chip', `data-v="${n}" aria-pressed="${Number(f.rhythm) === n}"`)).join('')}</div>
-      <label class="field">Drifts after this many quiet days (0 = never)<input data-f="rhythm" value="${f.rhythm}" inputmode="numeric" maxlength="3"></label>
+      <label class="field">Drifts after this many quiet days (0 = never)<input data-f="rhythm" value="${f.rhythm}" inputmode="numeric" maxlength="3"></label>`}
       ${btn('toggleQuest', `<span class="grow">90-day quest for ${c.quarter(t).replace('-Q', ', quarter ')}</span><i class="switch ${f.quest ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${!!f.quest}"`)}
       ${f.err ? `<p class="hot" role="alert">${esc(f.err)}</p>` : ''}${btn('saveGoal', 'Save goal', 'main')}`,
   projectForm: ({ f, sure }) => (sure ? `<h2>Remove ${esc(f.name)}?</h2><p>It leaves this list. The GitHub repo isn't touched.</p>${btn('deleteProject', 'Remove it', 'danger', `data-id="${f.id}"`)}${btn('sheet', 'Keep it', 'plain', 'data-k="sure" data-v=""')}`
@@ -442,7 +456,8 @@ async function readGithub(force) {
 const form = () => S.sheet.f;
 const on = {
   tab: ({ v }) => { S.tab = v; render(); $('#scroll').scrollTop = 0; if (v === 'projects') readGithub(); },
-  view: ({ v }) => { S.view = v; render(); },
+  view: ({ v }) => { S.view = v; S.shown = 60; render(); },
+  goalView: ({ v }) => { S.goals = v; localStorage.setItem('lh.goals', v); render(); },
   older: () => { S.shown += 120; render(); },
   settings: () => show('settings'),
   close: () => { S.sheet = null; renderOver(); },
@@ -493,13 +508,15 @@ const on = {
   prune: ({ id }) => { const why = $('#why').value.trim(); S.sheet = null; change('Pruned', () => { Object.assign(goal(id), { pruned: { d: t, why }, plan: null }); }); },
   revive: ({ id }) => { S.sheet = null; change('Back on the line', () => { Object.assign(goal(id), { pruned: null, revived: t }); }); },
   deleteGoal: ({ id }) => { S.sheet = null; change('Goal deleted', () => { db.goals = db.goals.filter((g) => g.id !== id); }); },
-  goalForm: ({ id }) => show('goalForm', { f: id ? { ...goal(id), quest: goal(id).quest === c.quarter(t) } : { title: '', target: '', unit: '', rhythm: 14, quest: false } }),
+  goalForm: ({ id, area = '' }) => show('goalForm', { f: id ? { ...goal(id), quest: goal(id).quest === c.quarter(t) } : { area: area === 'Other' ? '' : area, rank: 0, title: '', target: '', unit: '', rhythm: 14, quest: false } }),
   rhythm: ({ v }) => { form().rhythm = v; renderOver(); },
+  area: ({ v }) => { form().area = form().area === v ? '' : v; renderOver(); },
+  rank: ({ v }) => { form().rank = form().rank === Number(v) ? 0 : Number(v); renderOver(); },
   toggleQuest: () => { form().quest = !form().quest; renderOver(); },
   saveGoal: () => {
     const f = form(), n = (v) => Number.parseInt(v, 10) || 0;
     if (!f.title.trim()) { f.err = 'Give the goal a name first'; renderOver(); return; }
-    const old = f.id && goal(f.id), next = { title: f.title.trim(), target: n(f.target), unit: f.unit.trim() || 'times', rhythm: n(f.rhythm), quest: f.quest ? c.quarter(t) : old && old.quest !== c.quarter(t) ? old.quest : null };
+    const old = f.id && goal(f.id), next = { title: f.title.trim(), area: f.area ?? '', rank: f.rank ?? 0, target: n(f.target), unit: f.unit.trim() || 'times', rhythm: n(f.rhythm), quest: f.quest ? c.quarter(t) : old && old.quest !== c.quarter(t) ? old.quest : null };
     S.sheet = null;
     change('Goal saved', () => { if (old) Object.assign(goal(f.id), next); else db.goals.push(c.cleanGoal({ id: c.uid(), start: t, logs: [], ...next })); });
   },
@@ -546,7 +563,7 @@ document.addEventListener('input', (e) => {
   const { id, value } = e.target, f = e.target.dataset.f;
   if (f) { form()[f] = value; if (f === 'rhythm') document.querySelectorAll('[data-act=rhythm]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === value)); }
   if (id === 'text') { S.j.text = value; keepDraft(); $('[data-act=saveEntry]').disabled = !value.trim(); }
-  if (id === 'q') { S.q = value; $('#found').innerHTML = foundHtml(); }
+  if (id === 'q') { S.q = value; $('#found').innerHTML = foundHtml(); photos(); }
 });
 document.addEventListener('change', async (e) => {
   const { id, value, files } = e.target;

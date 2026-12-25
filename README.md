@@ -3,8 +3,8 @@
 My journal, goals and projects on one line. An Android app for one person.
 
 - Timeline: every journal entry, goal log and app release sits on one line, newest first. A goal that goes quiet branches off it.
-- Journal: tap the mic, talk for a minute, and it gets tidied up. Typing and a picture work too. There's a reminder each night and a home screen widget.
-- Goals: a few 90-day quests, plus the rest of the year.
+- Journal: tap the mic, talk for a minute, and it gets tidied up. Typing and a picture work too. The Journal page shows every entry in full. There's a reminder each night and a home screen widget.
+- Goals: grouped by category and coloured by priority, with a few picked as 90-day quests.
 - Projects: versions and changes are read from GitHub.
 
 ## Drifting and pruning

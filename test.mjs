@@ -52,6 +52,18 @@ c.addReleases(db.events, 'n', 'Notes', [{ at: '2027-03-16T05:00:00Z', v: '1.2' }
 assert.deepEqual(c.timeline(db, '2027-03-18').map((r) => r.kind), ['today', 'drift', 'late', 'release', 'entry', 'log', 'start']);
 assert.equal(Object.values(db.events)[0].v, '1.2');
 
+// Categories, priorities and the goal that counts itself
+const sheet = c.merge(c.EMPTY(), { app: 'LifeHub', entries: { '2026-12-30': { text: 'warm-up' }, '2027-01-01': { text: 'a' }, '2027-01-02': { text: 'b' } }, goals: [
+  { id: 'a', title: 'Third', area: 'Career', rank: 3 }, { id: 'b', title: 'First', area: 'Career', rank: 1 }, { id: 'j', title: 'Journal', area: 'Personal', auto: true, target: 365 }, { id: 'o', title: 'Loose' }] });
+const areas = c.byArea(sheet.goals);
+assert.deepEqual(areas.map((x) => x.area), [...c.AREAS, 'Other']);
+assert.deepEqual(areas[0].goals.map((g) => g.title), ['First', 'Third']);
+assert.equal(c.count(sheet.goals.find((g) => g.id === 'j')), 2, 'warm-up nights do not count towards 365');
+const v2 = { app: 'LifeHub', entries: {}, replaces: ['a', 'b'], goals: [{ id: 'a', title: 'New name', area: 'Health', rank: 2 }] };
+const used = structuredClone(sheet); used.goals.find((g) => g.id === 'a').logs.push({ d: '2027-01-03', n: '' });
+assert.deepEqual(c.merge(sheet, v2).goals.map((g) => g.title).sort(), ['Journal', 'Loose', 'New name']);
+assert.equal(c.merge(used, v2).goals.find((g) => g.id === 'a').title, 'Third', 'a goal with history is never swapped out');
+
 // Tidy keeps the words, drops the noise
 assert.equal(c.tidy("okay so um today was long lah, i read chapter nine and and uh it clicked. i'm happy"), "Today was long lah, I read chapter nine and it clicked. I'm happy.");
 assert.equal(c.tidy('um'), '');
