@@ -1,13 +1,28 @@
-# LifeHub
+<p align="center"><img src="icon.png" width="88" alt="LifeHub app icon"></p>
 
-My journal, goals and projects on one line. An Android app for one person.
+<h1 align="center">LifeHub</h1>
 
-- Timeline: every journal entry, goal log and app release sits on one line, newest first. A goal that goes quiet branches off it.
-- Journal: tap the mic, talk for a minute, and it gets tidied up. Typing and a picture work too. The Journal page shows every entry in full. There's a reminder each night and a home screen widget.
-- Goals: a line map. Each category is a branch, the most important goal is its first stop, and up to three filled stops are in focus until the quarter ends.
-- Projects: versions and changes are read from GitHub.
+<p align="center">My journal, goals and projects on one line. An Android app for one person.</p>
 
-## Drifting and pruning
+<p align="center">
+  <img src="screenshots/timeline.png" width="170" alt="Timeline with journal entries, a release and a goal branching off">
+  <img src="screenshots/goals.png" width="170" alt="Goals drawn as a line map by category">
+  <img src="screenshots/year.png" width="170" alt="The year as dots, one for each day">
+  <img src="screenshots/projects.png" width="170" alt="Project list with versions and recent changes">
+</p>
+
+<p align="center"><sub>Everything in these screenshots is made up.</sub></p>
+
+## What it does
+
+- The timeline puts every journal entry, goal log and app release on one line, newest first. A goal that goes quiet branches off it.
+- For the journal, I tap the mic, talk for a minute, and it gets tidied up. Typing and adding a picture work too. There's a nightly reminder and a home screen widget.
+- Goals are a line map. Each category is a branch, the most important goal is its first stop, and up to three can be in focus until the quarter ends.
+- Projects reads versions and recent changes from GitHub.
+
+A day ends at 4am, so writing at half past midnight still counts for the day before. Yesterday can be filled in one day late.
+
+### Drifting and pruning
 
 | | What it means | Who decides |
 |---|---|---|
@@ -15,11 +30,55 @@ My journal, goals and projects on one line. An Android app for one person.
 | Planned | A day has been picked. If that day passes with nothing logged, it drifts again | Me |
 | Pruned | Dropped on purpose, with a reason. The history stays and it can come back | Me, never the app |
 
-A day ends at 4am, so writing at half past midnight still counts for the day before. Yesterday can be filled in one day late.
-
 ## Where the data lives
 
-Not in this repo. Entries, goals and photos stay on the phone, and a copy goes to `Documents/LifeHub` after every change. That copy is not encrypted. The app talks to two places: GitHub (public project info) and, only if a Gemini key is added in Settings, Google for the tidy-up. Voice typing uses the phone's own speech service.
+Entries, goals and photos stay on the phone and never go into this repo. A copy goes to `Documents/LifeHub` after every change, and that copy is not encrypted. The app talks to GitHub for public project info and, only if you add a Gemini key in Settings, to Google for the tidy-up. Voice typing uses the phone's own speech service.
+
+## Make your own copy
+
+You need a free GitHub account. Don't install the APK from my Releases page if you plan to build your own: the two are signed with different keys, so yours won't install over mine.
+
+### 1. Fork it
+
+Tap **Fork** at the top of this page. Then open the **Actions** tab in your fork and turn workflows on.
+
+On an iPhone, skip the APK steps. Go to **Settings > Pages**, deploy from the `main` branch and the `/ (root)` folder, then open `https://<your-username>.github.io/LifeHub/` in Safari and add it to your home screen. The reminders, the widget and the fingerprint lock are Android only, and voice depends on the browser. Your data stays in that browser, so send yourself a backup from Settings now and then.
+
+### 2. Make a signing key (Android)
+
+Android only updates an app when the new version is signed with the same key, so you make one key and keep it. On a computer with Java, or in a GitHub Codespace, run:
+
+```bash
+keytool -genkeypair -keystore release.jks -alias app -keyalg RSA -keysize 2048 -validity 10000 -storetype PKCS12
+base64 < release.jks
+```
+
+It asks you to pick a password. Don't use spaces in it. The second command prints a long block of text.
+
+### 3. Add two secrets
+
+In your fork, go to **Settings > Secrets and variables > Actions > New repository secret** and add:
+
+| Name | Value |
+|---|---|
+| `ANDROID_KEYSTORE_B64` | The long block of text |
+| `ANDROID_KEYSTORE_PASSWORD` | The password you picked |
+
+Keep `release.jks` and the password somewhere safe and out of the repo. If you lose them, you can't update the app without uninstalling it, and that deletes its data.
+
+### 4. Build and install
+
+Go to **Actions > Android APK > Run workflow**. When it finishes, `LifeHub.apk` is under **Releases** in your fork. Open that page on your phone and install it. After this, every push to `main` builds a new version.
+
+### 5. Make it yours
+
+| To change | Edit |
+|---|---|
+| The GitHub account that Projects reads | `OWNER` in `phone.js` |
+| The starting project list | `EMPTY` in `core.js`, or edit projects inside the app |
+| Goal categories | `AREAS` in `core.js` |
+| The date the line starts | `LINE_START` in `core.js`. The tests and a few labels assume 2027, so run `node test.mjs` after |
+
 
 ## Files
 
@@ -31,5 +90,3 @@ Not in this repo. Entries, goals and photos stay on the phone, and a copy goes t
 | `app.js`, `styles.css` | Screens |
 | `native/` | Android code for voice, lock and the widget. `patch.mjs` adds it to the project Capacitor creates |
 | `test.mjs` | Tests for `core.js`: `node test.mjs` |
-
-Every push to `main` runs the tests, builds a signed `LifeHub.apk` and puts it in Releases. The build needs two repo secrets: `ANDROID_KEYSTORE_B64` and `ANDROID_KEYSTORE_PASSWORD`.
