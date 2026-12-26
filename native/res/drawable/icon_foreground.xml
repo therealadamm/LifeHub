@@ -1,0 +1,12 @@
+<!-- A sprout growing out of the line -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Drawn on a 512 grid, scaled into the 72dp that the launcher shows -->
+    <group android:scaleX="0.140625" android:scaleY="0.140625" android:translateX="18" android:translateY="18">
+        <path android:pathData="M256,276C254,186 312,122 408,118C410,214 350,278 256,276Z" android:fillColor="#F59A2E" />
+        <path android:pathData="M256,330C258,256 208,204 126,202C126,280 178,332 256,330Z" android:fillColor="#F6F6F4" />
+        <path android:pathData="M256,388V292" android:strokeColor="#F6F6F4" android:strokeWidth="24" android:strokeLineCap="round" />
+        <path android:pathData="M114,395H398" android:strokeColor="#F6F6F4" android:strokeWidth="11" android:strokeLineCap="round" />
+        <path android:pathData="M119.5,420h24 M177,420h24 M234.5,420h24 M292,420h24 M349.5,420h24" android:strokeColor="#6D7886" android:strokeWidth="8" android:strokeLineCap="round" />
+    </group>
+</vector>
