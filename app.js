@@ -17,7 +17,7 @@ const seg = (act, opts, now) => `<div class="seg">${opts.map(([v, l]) => btn(act
 let db;
 let broken = false; // true when saved data couldn't be read: never write over it
 let t = c.today();
-const S = { tab: 'line', view: 'line', shown: 60, goals: localStorage.getItem('lh.goals') ?? 'all', open: null, filter: 'All', sheet: null, j: null, locked: false, q: '', gh: { busy: false, err: '' }, backupErr: '' };
+const S = { tab: 'line', view: 'line', shown: 60, open: null, filter: 'All', sheet: null, j: null, locked: false, q: '', gh: { busy: false, err: '' }, backupErr: '' };
 
 // ---- Saving ----
 let backupTimer;
@@ -122,29 +122,42 @@ function foundHtml() {
   }).join('') + (hits.length > S.shown ? btn('older', 'Show older', 'link') : '');
 }
 
-function questCard(g, lead) {
-  const done = c.isDone(g), bars = Math.min(g.target, 13);
-  return `<article class="quest ${lead ? 'lead' : ''}"><div class="between"><button class="grow" data-act="goalSheet" data-id="${g.id}"><h2>${esc(g.title)}</h2><span>${progress(g)}</span></button>
-    ${g.auto && !done ? '' : btn(done ? 'goalSheet' : 'log', icon(done ? 'check' : 'plus', 22), `plus ${done ? 'full' : ''}`, `data-id="${g.id}" aria-label="${done ? `${esc(g.title)} is done` : `Log ${esc(g.title)} today`}"`)}</div>
-    ${bars ? `<div class="bars" aria-hidden="true">${Array.from({ length: bars }, (_, i) => `<i class="${i < Math.floor(c.count(g) / g.target * bars + 0.001) ? 'on' : ''}"></i>`).join('')}</div>` : ''}</article>`;
-}
 const RANK = ['', '1st', '2nd', '3rd', '4th'];
-function goalRow(g) {
-  const d = c.drift(g, t), done = c.isDone(g);
-  const note = g.pruned ? `Pruned ${c.shortDay(g.pruned.d)}` : done ? 'Done' : d ? `Drifting, quiet for ${d.quiet} days` : g.plan && g.plan >= t ? `Planned for ${c.fmt(g.plan, { weekday: 'long' })}` : g.target || g.logs.length ? progress(g) : '';
-  return `<div class="goal r${g.pruned ? 0 : g.rank || 0}">${g.pruned ? '' : g.auto ? `<span class="tick ${done ? 'on' : ''}">${done ? icon('check', 14, 3) : ''}</span>` : btn('tick', done ? icon('check', 14, 3) : '', `tick ${done ? 'on' : ''}`, `data-id="${g.id}" aria-pressed="${done}" aria-label="${esc(g.title)} done"`)}
-    <button class="grow between" data-act="goalSheet" data-id="${g.id}"><span class="grow"><span class="name ${done || g.pruned ? 'soft' : ''}">${esc(g.title)}</span>${note ? `<span class="sub ${d ? 'hot' : 'soft'}">${esc(note)}</span>` : ''}</span>${g.rank && !g.pruned ? `<span class="rank">${RANK[g.rank]}</span>` : ''}</button></div>`;
+const inFocus = (g) => !g.pruned && !c.isDone(g) && g.quest === c.quarter(t);
+const reached = (g) => g.target > 0 && c.count(g) >= g.target;
+const status = (g) => { const d = c.drift(g, t); return g.pruned ? `Pruned ${c.shortDay(g.pruned.d)}` : c.isDone(g) ? 'Done' : d ? `Quiet for ${d.quiet} days` : g.plan && g.plan >= t ? `Planned ${c.fmt(g.plan, { weekday: 'short' })}` : g.target ? `${c.count(g)} of ${g.target}` : g.logs.length ? progress(g) : ''; };
+
+// ---- Goals: a line map. Each category branches off the year; its most important goal is the first stop. ----
+function stopHtml(g) {
+  const done = c.isDone(g), d = c.drift(g, t), r = [16, 23, 20, 18, 16][g.rank || 0], len = 2 * Math.PI * r, part = done ? 1 : d ? 0.5 : g.target ? c.count(g) / g.target : 0;
+  const say = status(g);
+  return btn('goalSheet', `<svg width="56" height="56" viewBox="0 0 56 56" fill="none" aria-hidden="true"><circle cx="28" cy="28" r="${r}" class="ring ${inFocus(g) ? 'focus' : ''} ${done ? 'full' : ''}"/>${part ? `<circle cx="28" cy="28" r="${r}" class="arc" stroke-dasharray="${(len * part).toFixed(1)} ${len.toFixed(1)}" transform="rotate(-90 28 28)"/>` : ''}${done ? '<path d="m21 28 5 5 9-10" class="tickmark"/>' : ''}</svg><span class="stopname">${esc(g.title)}</span>${say ? `<span class="stopsay">${esc(say)}</span>` : ''}`,
+    `stop r${g.rank || 0} ${d ? 'late' : ''}`, `data-id="${g.id}" aria-label="${esc([g.title, g.rank && `${RANK[g.rank]} in ${g.area}`, inFocus(g) && 'in focus', say || 'not started'].filter(Boolean).join(', '))}"`);
 }
 function goalsScreen() {
-  const q = c.quarter(t), y = q.slice(0, 4), live = db.goals.filter((g) => !g.pruned), quests = live.filter((g) => g.quest === q).sort((a, b) => (c.isDone(a) - c.isDone(b)));
-  const pruned = db.goals.filter((g) => g.pruned), left = c.daysBetween(t, c.quarterEnd(q)), wait = c.daysBetween(t, c.LINE_START);
-  const doneN = live.filter(c.isDone).length, all = S.goals === 'all';
-  const top = c.beforeLine(t) ? `Starts in ${wait} ${wait === 1 ? 'day' : 'days'}` : all ? `${doneN} of ${live.length} done` : left ? `${left} ${left === 1 ? 'day' : 'days'} left in this quarter` : 'Last day of this quarter';
-  const areas = c.byArea(live).map(({ area, goals }) => `<section class="area"><div class="between"><h2>${esc(area)}</h2>${btn('goalForm', icon('plus', 20), 'mini', `data-area="${esc(area)}" aria-label="Add a goal to ${esc(area)}"`)}</div>${goals.map(goalRow).join('') || '<p class="soft none">Nothing here yet</p>'}</section>`).join('');
-  const cards = quests.map((g, i) => questCard(g, i === 0)).join('') || '<p class="empty">No quests this quarter. Open a goal, tap Edit and make it a 90-day quest.</p>';
-  return `<main class="scroll" id="scroll"><header class="top"><div><p class="mono">${top}</p><h1>${all ? `${y} goals` : '90-day quests'}</h1></div>${btn('goalForm', icon('plus'), 'round', 'aria-label="Add a goal"')}</header>
-    ${seg('goalView', [['all', 'All goals'], ['quests', '90-day quests']], S.goals)}
-    ${all ? areas + (pruned.length ? `<section class="area"><h2 class="lone">Pruned</h2>${pruned.map(goalRow).join('')}</section>` : '') : `<div class="cards">${cards}</div>`}</main>`;
+  const live = db.goals.filter((g) => !g.pruned), pruned = db.goals.filter((g) => g.pruned), wait = c.daysBetween(t, c.LINE_START), focus = live.filter(inFocus).length;
+  const areas = c.byArea(live).map(({ area, goals }) => {
+    let tracks = '';
+    for (let i = 0; i < goals.length; i += 4) tracks += `<div class="track">${goals.slice(i, i + 4).map(stopHtml).join('')}</div>`; // more than four goals: a second branch
+    return `<section class="area"><h2>${esc(area)}</h2>${tracks || `<div class="track none">${btn('goalForm', `<svg width="56" height="56" viewBox="0 0 56 56" fill="none" aria-hidden="true"><circle cx="28" cy="28" r="18" class="ring"/><path d="M28 21v14M21 28h14" class="add"/></svg><span class="stopname soft">Add one</span>`, 'stop', `data-area="${esc(area)}" aria-label="Add a goal to ${esc(area)}"`)}</div>`}</section>`;
+  }).join('');
+  return `<main class="scroll" id="scroll"><header class="top"><div><p class="mono">${c.beforeLine(t) ? `Starts in ${wait} ${wait === 1 ? 'day' : 'days'}` : `${live.filter(c.isDone).length} of ${live.length} done`}</p><h1>${c.quarter(t).slice(0, 4)} goals</h1></div>${btn('goalForm', icon('plus'), 'round', 'aria-label="Add a goal"')}</header>
+    <p class="key"><i></i>${focus ? "Filled stops are what you're focusing on now" : `Tap a stop to focus on it. Pick up to ${c.FOCUS_MAX}`}</p>
+    <div class="map" id="map">${areas}</div>
+    ${pruned.length ? `<section><h2 class="part">Pruned</h2>${pruned.map((g) => btn('goalSheet', `<span class="grow soft">${esc(g.title)}</span><span class="mono">${c.shortDay(g.pruned.d)}</span>`, 'pruned', `data-id="${g.id}"`)).join('')}</section>` : ''}</main>`;
+}
+function drawMap() {
+  const map = $('#map');
+  if (!map) return;
+  $('svg.trace', map)?.remove();
+  let d = '', dots = '', end = 0;
+  for (const track of map.querySelectorAll('.track')) {
+    const y = track.offsetTop + 28, last = track.lastElementChild, from = Math.max(0, y - 70);
+    const path = `M26 ${from}C26 ${y - 20} 34 ${y} 62 ${y}H${last.offsetLeft + last.offsetWidth / 2}`;
+    if (track.classList.contains('none')) dots += path; else d += path;
+    end = from;
+  }
+  map.insertAdjacentHTML('afterbegin', `<svg class="trace" width="${map.offsetWidth}" height="${map.offsetHeight}" fill="none" stroke-width="6" stroke-linecap="round" aria-hidden="true"><path d="${dots}" stroke="#6B563C" stroke-dasharray="1 12"/><path d="M26 0V${end}${d}" stroke="#F59A2E"/></svg>`);
 }
 
 const ago = (iso) => {
@@ -171,7 +184,7 @@ function projectsScreen() {
 const TABS = [['line', 'Timeline'], ['goals', 'Goals'], ['projects', 'Projects']];
 function render() {
   if (broken) return;
-  const base = $('#base'), key = S.locked ? 'lock' : db.welcomed ? S.tab + S.view + S.goals : 'hello', same = base.dataset.key === key, top = $('#scroll')?.scrollTop ?? 0;
+  const base = $('#base'), key = S.locked ? 'lock' : db.welcomed ? S.tab + S.view : 'hello', same = base.dataset.key === key, top = $('#scroll')?.scrollTop ?? 0;
   base.dataset.key = key;
   if (S.locked) base.innerHTML = `<main class="gate"><span class="seal">${icon('lock', 40)}</span><h1>LifeHub is locked</h1>${btn('unlock', 'Unlock', 'main')}${db.entries[t] ? '' : btn('write', 'Just write tonight', 'plain', `data-d="${t}"`)}</main>`;
   else if (!db.welcomed) base.innerHTML = `<main class="gate start"><svg viewBox="0 0 390 300" aria-hidden="true"><g fill="none" stroke-width="30"><path d="M-40 280C190 280 160 60 430 60" stroke="#F59A2E"/><path d="M-40 310C190 310 160 90 430 90" stroke="#B9471F"/><path d="M-40 340C190 340 160 120 430 120" stroke="#7A2F17"/></g></svg><h1>One line for your whole year</h1><p>Your journal, goals and projects, kept on this phone only.</p>${btn('begin', 'Start my line', 'main')}${btn('restore', 'I have a LifeHub file', 'plain')}</main>`;
@@ -179,6 +192,7 @@ function render() {
     <nav aria-label="Main">${TABS.map(([id, l]) => btn('tab', `${icon(id)}<span>${l}</span>`, '', `data-v="${id}" ${S.tab === id ? 'aria-current="page"' : ''}`)).join('')}</nav>`;
   if (same && $('#scroll')) $('#scroll').scrollTop = top;
   drawLine();
+  drawMap();
   photos();
   renderOver();
 }
@@ -256,26 +270,33 @@ const sheetBody = {
   drift({ id }) {
     const g = goal(id), d = c.drift(g, t) ?? { quiet: 0 }, sat = c.nextSaturday(t);
     return `<p class="mono">${d.moved ? `Last moved ${c.fmt(d.since, { day: 'numeric', month: 'short' })}` : 'Not started yet'}</p><h2>${esc(g.title)} is drifting</h2>
-      <p>It has been quiet for ${d.quiet} days, and you set it to drift after ${g.rhythm}. Put it back on the line, or drop it on purpose.</p>
+      <p>It has been quiet for ${d.quiet} days, and you asked for a warning after ${c.rhythmName(g.rhythm)}. Put it back on the line, or drop it on purpose.</p>
       ${btn('log', 'I did it today', 'main', `data-id="${id}"`)}${btn('plan', `Plan it for ${c.fmt(sat, { weekday: 'long' })}`, 'plain', `data-id="${id}" data-d="${sat}"`)}${btn('pruneSheet', 'Prune it', 'danger', `data-id="${id}"`)}${btn('close', 'Decide later', 'link')}`;
   },
   prune: ({ id }) => `<h2>Prune ${esc(goal(id).title)}?</h2><p>You're dropping it on purpose. Its history stays, and you can bring it back any time.</p><label class="field">Why? (for you, later)<textarea id="why" rows="3" maxlength="500"></textarea></label>${btn('prune', 'Prune it', 'danger', `data-id="${id}"`)}${btn('close', 'Keep it', 'plain')}`,
   goal({ id, sure }) {
-    const g = goal(id), done = c.isDone(g), pace = c.RHYTHMS.find(([, n]) => n === g.rhythm)?.[0];
+    const g = goal(id), done = c.isDone(g), on = inFocus(g);
     if (sure) return `<h2>Delete ${esc(g.title)}?</h2><p>This removes it and all ${g.logs.length} logs from the line. Pruning keeps the history.</p>${btn('deleteGoal', 'Delete it', 'danger', `data-id="${id}"`)}${btn('sheet', 'Keep it', 'plain', 'data-k="sure" data-v=""')}`;
-    return `${g.area || g.rank ? `<p class="mono">${esc([g.area, g.rank && `${RANK[g.rank]} priority`].filter(Boolean).join(', '))}</p>` : ''}<p class="mono">${g.auto ? 'Counts your journal' : g.pruned ? `Pruned ${c.shortDay(g.pruned.d)}` : g.rhythm ? `${pace ?? 'Own rhythm'}, drifts after ${g.rhythm} quiet days` : 'Any time, never drifts'}</p><h2>${esc(g.title)}</h2><p>${esc(g.pruned?.why || progress(g))}</p>
-      ${g.pruned ? btn('revive', 'Bring it back', 'main', `data-id="${id}"`) : done ? '' : g.auto ? '<p class="soft">Goes up by itself each night you write, from 1 January.</p>' : `<label class="field">Note (optional)<input id="note" maxlength="500" autocomplete="off"></label>${btn('log', 'Log it today', 'main', `data-id="${id}"`)}`}
-      ${g.logs.length ? `<div class="logs">${g.logs.map((l, i) => ({ ...l, i })).reverse().slice(0, 30).map((l) => `<div class="log"><span class="mono">${c.fmt(l.d, { day: 'numeric', month: 'short' })}</span><span class="grow">${esc(l.n) || 'Logged'}</span>${btn('unlog', icon('x', 16), 'mini', `data-id="${id}" data-i="${l.i}" aria-label="Remove this log"`)}</div>`).join('')}</div>` : ''}
-      <div class="two">${btn('goalForm', 'Edit', 'plain', `data-id="${id}"`)}${g.pruned || done ? btn('sheet', 'Delete', 'plain', 'data-k="sure" data-v="1"') : btn('pruneSheet', 'Prune', 'plain', `data-id="${id}"`)}</div>${g.pruned || done ? '' : btn('sheet', 'Delete instead', 'link', 'data-k="sure" data-v="1"')}`;
+    const place = [g.rank && `${RANK[g.rank]} in ${g.area || 'Other'}`, !g.rank && g.area].filter(Boolean)[0];
+    return `${place ? `<p class="place r${g.rank || 0}">${esc(place)}</p>` : ''}<h2>${esc(g.title)}</h2><p>${esc(g.pruned ? g.pruned.why || 'Pruned' : done ? 'Done' : progress(g))}${on ? `. In focus until ${c.fmt(c.quarterEnd(g.quest), { day: 'numeric', month: 'long' })}` : ''}</p>
+      ${g.pruned ? btn('revive', 'Bring it back', 'main', `data-id="${id}"`) : done ? '' : g.auto ? '<p class="soft">Goes up by itself each night you write, from 1 January.</p>' : `<label class="field">Note (optional)<input id="note" maxlength="500" autocomplete="off"></label>${btn('log', 'I did something for this today', 'main', `data-id="${id}"`)}`}
+      ${g.pruned || reached(g) ? '' : `<div class="two">${done ? '' : btn('focus', on ? 'Stop focusing' : 'Focus on it', 'plain', `data-id="${id}"`)}${btn('tick', done ? 'Not done yet' : "It's done", 'plain', `data-id="${id}"`)}</div>`}
+      <div class="two">${btn('goalForm', 'Edit', 'plain', `data-id="${id}"`)}${g.pruned || done ? btn('sheet', 'Delete', 'plain', 'data-k="sure" data-v="1"') : btn('pruneSheet', 'Prune', 'plain', `data-id="${id}"`)}</div>
+      ${g.logs.length ? `<div class="logs">${g.logs.map((l, i) => ({ ...l, i })).reverse().slice(0, 30).map((l) => `<div class="log"><span class="mono">${c.fmt(l.d, { day: 'numeric', month: 'short' })}</span><span class="grow">${esc(l.n) || 'Did something for it'}</span>${btn('unlog', icon('x', 16), 'mini', `data-id="${id}" data-i="${l.i}" aria-label="Remove this log"`)}</div>`).join('')}</div>` : ''}`;
   },
-  goalForm: ({ f }) => `<h2>${f.id ? 'Edit goal' : 'New goal'}</h2><label class="field">Goal<input data-f="title" value="${esc(f.title)}" maxlength="120" placeholder="Learn freestyle" autocomplete="off"></label>
-      <p class="label">Category</p><div class="chips">${[...new Set([...c.AREAS, ...db.goals.map((g) => g.area).filter(Boolean)])].map((a) => btn('area', esc(a), 'chip', `data-v="${esc(a)}" aria-pressed="${f.area === a}"`)).join('')}</div>
-      <p class="label">Priority in that category</p><div class="chips">${[1, 2, 3, 4].map((n) => btn('rank', RANK[n], `chip r${n}`, `data-v="${n}" aria-pressed="${f.rank === n}"`)).join('')}</div>
-      ${f.auto ? '' : `<div class="two"><label class="field">How many (optional)<input data-f="target" value="${f.target || ''}" inputmode="numeric" maxlength="4" placeholder="11"></label><label class="field">Of what<input data-f="unit" value="${esc(f.unit)}" maxlength="30" placeholder="chapters" autocapitalize="off" autocomplete="off"></label></div>
-      <p class="label">How often should it move?</p><div class="chips">${c.RHYTHMS.map(([l, n]) => btn('rhythm', l, 'chip', `data-v="${n}" aria-pressed="${Number(f.rhythm) === n}"`)).join('')}</div>
-      <label class="field">Drifts after this many quiet days (0 = never)<input data-f="rhythm" value="${f.rhythm}" inputmode="numeric" maxlength="3"></label>`}
-      ${btn('toggleQuest', `<span class="grow">90-day quest for ${c.quarter(t).replace('-Q', ', quarter ')}</span><i class="switch ${f.quest ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${!!f.quest}"`)}
-      ${f.err ? `<p class="hot" role="alert">${esc(f.err)}</p>` : ''}${btn('saveGoal', 'Save goal', 'main')}`,
+  goalForm({ f }) {
+    const areas = [...new Set([...c.AREAS, ...db.goals.map((g) => g.area).filter(Boolean)])], now = Number(f.rhythm);
+    const rhythms = c.RHYTHMS.some(([, n]) => n === now) ? c.RHYTHMS : [...c.RHYTHMS, [`${now} days`, now, '']];
+    const chip = (act, l, v, on, cls = '') => btn(act, esc(l), `chip ${cls}`, `data-v="${esc(v)}" aria-pressed="${on}"`);
+    return `<label class="field ask">${f.id ? 'Your goal' : 'What do you want in 2027?'}<input data-f="title" value="${esc(f.title)}" maxlength="120" placeholder="Learn freestyle swimming" autocomplete="off"></label>
+      ${f.err ? `<p class="hot" role="alert">${esc(f.err)}</p>` : ''}
+      <p class="q">Where does it belong?</p><div class="chips">${areas.map((a) => chip('area', a, a, f.area === a)).join('')}</div>
+      <p class="q">How much does it matter there?</p><div class="chips">${[1, 2, 3, 4].map((n) => chip('rank', n === 1 ? 'Most' : RANK[n], n, f.rank === n, `r${n}`)).join('')}</div>
+      ${f.auto ? '' : `<p class="q">Warn me if I forget it for</p><div class="chips">${rhythms.map(([l, n]) => chip('rhythm', l, n, now === n)).join('')}</div><p class="soft small">${rhythms.find(([, n]) => n === now)[2]}</p>`}
+      ${btn('toggleQuest', `<span class="grow"><b>Focus on it now</b><span>Fills its stop until ${c.fmt(c.quarterEnd(c.quarter(t)), { day: 'numeric', month: 'long' })}. ${c.FOCUS_MAX} goals at most</span></span><i class="switch ${f.quest ? 'on' : ''}"></i>`, `focusrow ${f.quest ? 'on' : ''}`, `role="switch" aria-checked="${!!f.quest}"`)}
+      ${f.auto ? '' : f.counting ? `<div class="two"><label class="field">How many<input data-f="target" value="${f.target || ''}" inputmode="numeric" maxlength="4" placeholder="52"></label><label class="field">Of what<input data-f="unit" value="${esc(f.unit)}" maxlength="30" placeholder="posts" autocapitalize="off" autocomplete="off"></label></div>${btn('counting', "Don't count it", 'link')}` : btn('counting', 'Count it, like 52 posts', 'link')}
+      ${btn('saveGoal', f.id ? 'Save changes' : 'Add goal', 'main')}`;
+  },
   projectForm: ({ f, sure }) => (sure ? `<h2>Remove ${esc(f.name)}?</h2><p>It leaves this list. The GitHub repo isn't touched.</p>${btn('deleteProject', 'Remove it', 'danger', `data-id="${f.id}"`)}${btn('sheet', 'Keep it', 'plain', 'data-k="sure" data-v=""')}`
     : `<h2>${f.id ? 'Edit project' : 'New project'}</h2><label class="field">Name<input data-f="name" value="${esc(f.name)}" maxlength="60" autocomplete="off"></label>
       <p class="label">Where is it now?</p><div class="chips">${['Live', 'Building', 'Paused'].map((s) => btn('status', s, 'chip', `data-v="${s}" aria-pressed="${f.status === s}"`)).join('')}</div>
@@ -454,10 +475,14 @@ async function readGithub(force) {
 
 // ---- What buttons do ----
 const form = () => S.sheet.f;
+function focusFull(id) {
+  const full = db.goals.filter((g) => g.id !== id && inFocus(g)).length >= c.FOCUS_MAX;
+  if (full) toast(`You already have ${c.FOCUS_MAX} in focus. Stop focusing on one first`);
+  return full;
+}
 const on = {
   tab: ({ v }) => { S.tab = v; render(); $('#scroll').scrollTop = 0; if (v === 'projects') readGithub(); },
   view: ({ v }) => { S.view = v; S.shown = 60; render(); },
-  goalView: ({ v }) => { S.goals = v; localStorage.setItem('lh.goals', v); render(); },
   older: () => { S.shown += 120; render(); },
   settings: () => show('settings'),
   close: () => { S.sheet = null; renderOver(); },
@@ -503,20 +528,30 @@ const on = {
     change(`${goal(id).title} logged`, () => { const g = goal(id); g.logs.push({ d: t, n }); g.plan = null; if (g.target && g.logs.length >= g.target) g.done = t; });
   },
   unlog: ({ id, i }) => change('Log removed', () => { const g = goal(id); g.logs.splice(Number(i), 1); if (g.target && g.logs.length < g.target) g.done = null; }),
-  tick: ({ id }) => { const was = c.isDone(goal(id)); if (was && !goal(id).done) return show('goal', { id }); return change(was ? 'Back on the list' : `${goal(id).title} is done`, () => { goal(id).done = was ? null : t; }); },
+  tick: ({ id }) => { const was = c.isDone(goal(id)); if (was && !goal(id).done) return show('goal', { id }); S.sheet = null; return change(was ? 'Back on the map' : `${goal(id).title} is done`, () => { goal(id).done = was ? null : t; }); },
   plan: ({ id, d }) => { S.sheet = null; change(`Planned for ${c.fmt(d, { weekday: 'long' })}`, () => { goal(id).plan = d; }); },
   prune: ({ id }) => { const why = $('#why').value.trim(); S.sheet = null; change('Pruned', () => { Object.assign(goal(id), { pruned: { d: t, why }, plan: null }); }); },
   revive: ({ id }) => { S.sheet = null; change('Back on the line', () => { Object.assign(goal(id), { pruned: null, revived: t }); }); },
   deleteGoal: ({ id }) => { S.sheet = null; change('Goal deleted', () => { db.goals = db.goals.filter((g) => g.id !== id); }); },
-  goalForm: ({ id, area = '' }) => show('goalForm', { f: id ? { ...goal(id), quest: goal(id).quest === c.quarter(t) } : { area: area === 'Other' ? '' : area, rank: 0, title: '', target: '', unit: '', rhythm: 14, quest: false } }),
+  goalForm: ({ id, area = '' }) => {
+    const g = id && goal(id);
+    show('goalForm', { f: g ? { ...g, quest: g.quest === c.quarter(t), counting: g.target > 0 } : { title: '', area: area === 'Other' ? '' : area, rank: area ? 1 : 0, target: '', unit: '', rhythm: 14, quest: false, counting: false } });
+  },
+  focus: ({ id }) => {
+    const g = goal(id), on = inFocus(g);
+    if (!on && focusFull(id)) return;
+    S.sheet = null;
+    change(on ? 'Out of focus' : `Focusing on ${g.title}`, () => { goal(id).quest = on ? null : c.quarter(t); });
+  },
+  counting: () => { const f = form(); f.counting = !f.counting; if (!f.counting) f.target = ''; renderOver(); },
   rhythm: ({ v }) => { form().rhythm = v; renderOver(); },
   area: ({ v }) => { form().area = form().area === v ? '' : v; renderOver(); },
   rank: ({ v }) => { form().rank = form().rank === Number(v) ? 0 : Number(v); renderOver(); },
-  toggleQuest: () => { form().quest = !form().quest; renderOver(); },
+  toggleQuest: () => { if (!form().quest && focusFull(form().id)) return; form().quest = !form().quest; renderOver(); },
   saveGoal: () => {
     const f = form(), n = (v) => Number.parseInt(v, 10) || 0;
     if (!f.title.trim()) { f.err = 'Give the goal a name first'; renderOver(); return; }
-    const old = f.id && goal(f.id), next = { title: f.title.trim(), area: f.area ?? '', rank: f.rank ?? 0, target: n(f.target), unit: f.unit.trim() || 'times', rhythm: n(f.rhythm), quest: f.quest ? c.quarter(t) : old && old.quest !== c.quarter(t) ? old.quest : null };
+    const old = f.id && goal(f.id), next = { title: f.title.trim(), area: f.area ?? '', rank: f.rank ?? 0, target: f.counting ? n(f.target) : f.auto ? f.target : 0, unit: f.unit.trim() || 'times', rhythm: n(f.rhythm), quest: f.quest ? c.quarter(t) : old && old.quest !== c.quarter(t) ? old.quest : null };
     S.sheet = null;
     change('Goal saved', () => { if (old) Object.assign(goal(f.id), next); else db.goals.push(c.cleanGoal({ id: c.uid(), start: t, logs: [], ...next })); });
   },
@@ -561,7 +596,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('input', (e) => {
   const { id, value } = e.target, f = e.target.dataset.f;
-  if (f) { form()[f] = value; if (f === 'rhythm') document.querySelectorAll('[data-act=rhythm]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === value)); }
+  if (f) { form()[f] = value; }
   if (id === 'text') { S.j.text = value; keepDraft(); $('[data-act=saveEntry]').disabled = !value.trim(); }
   if (id === 'q') { S.q = value; $('#found').innerHTML = foundHtml(); photos(); }
 });
@@ -573,7 +608,7 @@ document.addEventListener('change', async (e) => {
   if (id === 'restore') { const all = [...files]; e.target.value = ''; restore(all); }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') back(); });
-addEventListener('resize', drawLine);
+addEventListener('resize', () => { drawLine(); drawMap(); });
 
 async function restore(files) {
   const file = files.find((f) => /json/i.test(f.type) || /\.json$/i.test(f.name));
@@ -617,7 +652,7 @@ try {
   const draft = readDraft();
   if (draft?.d < c.addDays(t, -1)) rescueDraft();
   render();
-  document.fonts?.ready.then(drawLine);
+  document.fonts?.ready.then(() => { drawLine(); drawMap(); });
   phone.onOpen((what) => { if (what === 'talk') openJournal(c.today()); });
   phone.native('App')?.addListener('backButton', () => { if (!back()) phone.native('App').minimizeApp(); });
   phone.setUpReminders(async (action, extra) => {

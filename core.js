@@ -51,7 +51,13 @@ export function yearStats(entries, y, t) {
 }
 
 // ---- Goals ----
-export const RHYTHMS = [['3x a week', 7], ['Weekly', 14], ['Monthly', 35], ['Any time', 0]];
+// How long a goal can stay quiet before the app warns. A month gets a few spare days, so 1 Jan then 4 Feb is fine.
+export const RHYTHMS = [
+  ['1 week', 7, 'For things you do a few times a week, like workouts'], ['2 weeks', 14, 'For weekly things, like a Medium post'],
+  ['1 month', 35, 'For monthly things, like treating your family. You get a few spare days'], ['Never warn me', 0, 'For things that happen once, like getting a credit card'],
+];
+export const rhythmName = (n) => RHYTHMS.find(([, d]) => d === n)?.[0] ?? `${n} days`;
+export const FOCUS_MAX = 3;
 const lastLog = (g) => g.logs.reduce((m, l) => (l.d > m ? l.d : m), '');
 // The Journal goal counts itself from the entries; every other goal counts its logs.
 export const count = (g) => (g.auto ? g.n ?? 0 : g.logs.length);

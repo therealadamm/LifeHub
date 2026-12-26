@@ -4,14 +4,14 @@ My journal, goals and projects on one line. An Android app for one person.
 
 - Timeline: every journal entry, goal log and app release sits on one line, newest first. A goal that goes quiet branches off it.
 - Journal: tap the mic, talk for a minute, and it gets tidied up. Typing and a picture work too. The Journal page shows every entry in full. There's a reminder each night and a home screen widget.
-- Goals: grouped by category and coloured by priority, with a few picked as 90-day quests.
+- Goals: a line map. Each category is a branch, the most important goal is its first stop, and up to three filled stops are in focus until the quarter ends.
 - Projects: versions and changes are read from GitHub.
 
 ## Drifting and pruning
 
 | | What it means | Who decides |
 |---|---|---|
-| Drifting | The goal has been quiet longer than its own rhythm: 3x a week = 7 days, weekly = 14, monthly = 35, any time = never. The number can be changed for each goal | The app |
+| Drifting | Nothing was logged for longer than the goal allows: 1 week, 2 weeks, 1 month (35 days) or never | The app |
 | Planned | A day has been picked. If that day passes with nothing logged, it drifts again | Me |
 | Pruned | Dropped on purpose, with a reason. The history stays and it can come back | Me, never the app |
 
