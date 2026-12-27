@@ -138,7 +138,7 @@ export function nudged(db, t) {
 }
 // Where everyone sits around me. Distance is time since we met; the angle is wherever there's room. Same data, same picture.
 export function orbit(db, t, W = 372, H = 440) {
-  const rx = W / 2 - 34, ry = H / 2 - 42, out = [];
+  const rx = Math.min(W / 2 - 34, H / 2 - 42), ry = rx, out = []; // a true circle, so it can turn without anyone bumping into each other
   const all = db.people.filter((p) => !p.far).map((p) => ({ p, ...seen(db, p.id, t) })).sort((a, b) => (a.since ?? 1e6) - (b.since ?? 1e6) || (a.p.name < b.p.name ? -1 : 1));
   for (const q of all) {
     const want = q.last ? Math.min(0.88, 0.36 + 0.15 * (q.since / 30)) : 1;
@@ -148,8 +148,8 @@ export function orbit(db, t, W = 372, H = 440) {
       for (let a = 0; a < 72; a += 1) {
         const at = ((a * 5 + 200) % 360) * Math.PI / 180, x = W / 2 + rx * k * Math.cos(at), y = H / 2 + ry * k * Math.sin(at);
         let room = 9, pull = 0;
-        for (const o of out) { room = Math.min(room, Math.max(Math.abs(o.x - x) / 66, Math.abs(o.y - y) / 72)); if (q.last && o.last === q.last) pull = Math.max(pull, 1 - Math.hypot(o.x - x, o.y - y) / 400); }
-        room = Math.min(room, Math.max(Math.abs(W / 2 - x) / 60, Math.abs(H / 2 - y) / 62));
+        for (const o of out) { room = Math.min(room, Math.hypot(o.x - x, o.y - y) / 70); if (q.last && o.last === q.last) pull = Math.max(pull, 1 - Math.hypot(o.x - x, o.y - y) / 400); }
+        room = Math.min(room, Math.hypot(W / 2 - x, H / 2 - y) / 56);
         const fit = Math.min(room, 1) * 10 + pull * 2 + Math.min(room, 2) * 0.5;
         if (!best || fit > best.fit + 1e-9) best = { x, y, at, fit, room };
       }
@@ -168,22 +168,6 @@ export function gladLine(text) {
   const all = (text.match(/[^.!?\n]+[.!?]?/g) ?? []).map((x) => x.trim()).filter((x) => x.length > 11 && x.length < 160).map((x) => ({ x, n: x.match(GLAD)?.length ?? 0 }));
   return all.sort((a, b) => b.n - a.n)[0]?.n ? all[0].x.replace(/[.]$/, '') : '';
 }
-// Every blessing is one thread, from a root through the trunk to a light. Newer years reach further out.
-export function treeOf(db, W = 412) {
-  const years = blessYears(db), f = (n) => n.toFixed(1), mid = W / 2, out = [];
-  years.forEach((y, yi) => {
-    const mine = db.blessings.filter((b) => b.y === y).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)), n = mine.length;
-    const rad = years.length === 1 ? 140 : 66 + (106 * yi) / (years.length - 1);
-    mine.forEach((b, j) => {
-      const k = out.length, a = Math.PI * (0.03 + (0.94 * (j + 0.5)) / n), r = rad + 11 * Math.sin(j * 2.4 + rad), side = Math.abs(Math.cos(a));
-      const x = mid - r * 1.04 * Math.cos(a), py = 236 - r * 1.14 * Math.sin(a) + 26 * side, slot = (x - mid) / 178, up = mid + slot * 21, low = mid - slot * 17;
-      const x0 = mid - slot * 158 + 9 * Math.sin(k), y0 = 408 + 22 * Math.sin(k * 1.7) - 26 * Math.abs(slot), cx = mid + (x - mid) * (0.45 + 0.35 * side), cy = py + 46 * Math.sin(a) - 34 * side;
-      out.push({ id: b.id, y, yi, x: f(x), py: f(py), d: `M${f(x0)} ${f(y0)}C${f(mid + (x0 - mid) * 0.45)} ${f(y0 - 14)} ${f(low)} 372 ${f(low)} 344C${f(low)} 318 ${f(up)} 314 ${f(up)} 288C${f(up)} 246 ${f(cx)} ${f(cy)} ${f(x)} ${f(py)}` });
-    });
-  });
-  return out;
-}
-
 // ---- Timeline, newest first ----
 export function timeline(db, t) {
   const rows = [];
@@ -281,7 +265,7 @@ export const EMPTY = () => ({
   v: 1, install: uid(), welcomed: false, entries: {}, goals: [], events: {}, checks: {}, people: [], meets: [], blessings: [], nudge: null,
   projects: [['TrenOk', 'LRT-Kelana-Jaya-Alert', 'Live'], ['FinanceHub', 'Finance-Hub', 'Live'], ['Notes', 'Notes', 'Live'], ['FitnessHub', 'FitnessHub', 'Live'], ['Guitar coach', 'guitar', 'Building'], ['LifeHub', 'LifeHub', 'Building']]
     .map(([name, repo, status]) => cleanProject({ id: repo, name, repo, status })),
-  settings: { remind: true, time: '22:30', lock: false, lang: 'en-US', suggest: false },
+  settings: { remind: true, time: '22:30', lock: false, lang: 'en-US', suggest: false, motion: true },
 });
 
 // Joins a file into what's already here. Nothing already on the phone is lost: the newer copy of a day wins.

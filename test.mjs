@@ -141,7 +141,7 @@ assert.deepEqual(c.merge(c.EMPTY(), { app: 'LifeHub', entries: {}, checks: { '20
     const many = c.EMPTY(); for (let i = 0; i < n; i += 1) { many.people.push(c.cleanPerson({ id: `p${i}`, name: `P${i}` })); if (i % 4) many.meets.push(c.cleanMeet({ d: c.addDays(T, -i * 9), who: [`p${i}`] })); }
     const o = c.orbit(many, T);
     assert.deepEqual(o, c.orbit(many, T));
-    o.forEach((a, i) => { assert.ok(a.x > 30 && a.x < 342 && a.y > 20 && a.y < 400); o.slice(i + 1).forEach((b) => assert.ok(Math.abs(a.x - b.x) >= 60 || Math.abs(a.y - b.y) >= 66, `${n} friends: ${a.p.id} and ${b.p.id} overlap`)); });
+    o.forEach((a, i) => { assert.ok(a.x > 30 && a.x < 342 && a.y > 20 && a.y < 400); o.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 52, `${n} friends: ${a.p.id} and ${b.p.id} overlap`)); });
   }
 
   // Backups carry it all; a starter file joins by name and never doubles up
@@ -153,7 +153,6 @@ assert.deepEqual(c.merge(c.EMPTY(), { app: 'LifeHub', entries: {}, checks: { '20
   assert.deepEqual([twice.people.length, twice.meets.length, twice.blessings.length], [5, 7, 1]);
   const { people: _p, meets: _m, blessings: _b, ...before } = JSON.parse(c.exportFile(d));
   assert.deepEqual(c.merge(d, before).people, d.people, 'an older backup leaves people alone');
-  assert.equal(c.treeOf(d).length, 1);
   assert.equal(c.gladLine('Work was long. We laughed so much at dinner. Slept.'), 'We laughed so much at dinner');
   assert.equal(c.gladLine('Work was long. Slept late again.'), '');
 }

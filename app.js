@@ -1,13 +1,14 @@
 import * as c from './core.js';
 import * as store from './store.js';
 import * as phone from './phone.js';
+import * as move from './motion.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]));
 const ICON = {
   line: 'M12 3v18M12 14c0-4 6-2 6-7M18 7V4', goals: 'M5 21V4M5 4h13l-3 4.5 3 4.5H5', projects: 'M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4',
   people: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M20.5 9A9 9 0 1 0 21 12M18.5 7a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3', bless: 'M12 21V5M12 15c0-5-7-4-7-9M12 15c0-5 7-4 7-9M12 18c0 2-3 3-6 3M12 18c0 2 3 3 6 3', prev: 'm15 6-6 6 6 6',
-  mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3', check: 'm5 12 5 5 9-10', plus: 'M12 5v14M5 12h14',
+  mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3', check: 'm5 12 5 5 9-10', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14',
   gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0', down: 'm6 9 6 6 6-6', x: 'M6 6l12 12M18 6 6 18', next: 'm9 6 6 6-6 6',
   photo: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01', camera: 'M3 8h4l2-3h6l2 3h4v11H3zM12 16a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6', lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',
 };
@@ -18,7 +19,7 @@ const seg = (act, opts, now) => `<div class="seg">${opts.map(([v, l]) => btn(act
 let db;
 let broken = false; // true when saved data couldn't be read: never write over it
 let t = c.today();
-const S = { tab: 'line', view: 'line', goals: 'map', look: null, who: null, year: 0, bless: null, shown: 60, open: null, filter: 'All', sheet: null, j: null, locked: false, q: '', gh: { busy: false, err: '' }, backupErr: '' };
+const S = { tab: 'line', view: 'line', goals: 'map', look: null, who: null, year: 0, bless: null, shown: 60, file: null, filed: false, filter: 'All', sheet: null, j: null, locked: false, q: '', gh: { busy: false, err: '' }, backupErr: '' };
 
 // ---- Saving ----
 let backupTimer;
@@ -223,15 +224,36 @@ const ago = (iso) => {
   const d = Math.round(min / 1440);
   return d < 14 ? say(d, 'day') : d < 60 ? say(Math.round(d / 7), 'week') : say(Math.round(d / 30), 'month');
 };
+// ---- Projects: a drawer of case files ----
+const manila = (i, n) => { const a = [176, 126, 74], b = [226, 180, 114], k = n < 2 ? 1 : i / (n - 1); return `rgb(${a.map((v, j) => Math.round(v + (b[j] - v) * k)).join()})`; };
+function fileHtml(p, moves) {
+  return `<div class="casefile ${moves ? 'opening' : ''}" role="dialog" aria-modal="true" aria-label="${esc(p.name)} file" tabindex="-1"><button class="scrim" data-act="closeFile" aria-label="Close the file"></button><div class="folder"><div class="back"></div>
+    <div class="paper-in"><div class="holes" aria-hidden="true"><i></i><i></i></div><h2>${esc(p.name)}</h2><span class="stamp big ${p.status}">${p.status}</span>
+      <dl>${p.v ? `<div><dt>Version</dt><dd>${esc(p.v)}</dd></div>` : ''}<div><dt>Last change</dt><dd>${p.updated ? ago(p.updated) : 'Not read yet'}</dd></div></dl>
+      <p class="orders"><b>Next</b>${p.next ? esc(p.next) : 'Nothing planned yet'}</p>${p.err ? `<p class="problem">${esc(p.err)}</p>` : ''}
+      ${p.log.length ? `<h3>On record</h3><ol>${p.log.map((l) => `<li><span class="when">${l.d ? c.fmt(l.d, { day: 'numeric', month: 'short' }) : ''}</span><span>${esc(l.t)}</span></li>`).join('')}</ol>` : ''}</div>
+    <div class="cover" aria-hidden="true"><span>${esc(p.name)}</span></div></div>
+    <div class="fileacts">${btn('projectForm', 'Edit', 'plain', `data-id="${p.id}"`)}${btn('closeFile', 'Put it back', 'main')}</div></div>`;
+}
+// Run a finger down the drawer and the files lift one by one. Let go without sliding to open one.
+function riffle() {
+  const box = $('#drawer');
+  if (!box) return;
+  const files = [...box.querySelectorAll('.file')], sc = $('#scroll');
+  box.style.touchAction = sc.scrollHeight > sc.clientHeight + 4 ? 'pan-y' : 'none';
+  let from = null, slid = false;
+  const lift = (y) => { let up = null; for (const f of files) if (y >= f.getBoundingClientRect().top - (f.classList.contains('up') ? -14 : 0)) up = f; files.forEach((f) => f.classList.toggle('up', f === up)); };
+  const down = () => { from = null; setTimeout(() => files.forEach((f) => f.classList.remove('up')), slid ? 500 : 0); };
+  box.onpointerdown = (e) => { from = e.clientY; slid = false; lift(e.clientY); };
+  box.onpointermove = (e) => { if (from === null) return; if (Math.abs(e.clientY - from) > 10) slid = true; lift(e.clientY); };
+  box.onpointerup = box.onpointercancel = box.onpointerleave = down;
+  box.addEventListener('click', (e) => { if (slid) { e.stopPropagation(); slid = false; } }, true);
+}
 function projectsScreen() {
   const at = localStorage.getItem('lh.ghAt'), list = db.projects.filter((p) => S.filter === 'All' || p.status === S.filter);
   return `<main class="scroll" id="scroll"><header class="top"><div><p class="mono ${S.gh.err ? 'hot' : ''}">${S.gh.busy ? 'Reading GitHub' : S.gh.err ? esc(S.gh.err) : at ? `Read from GitHub ${ago(at)}` : 'Not read from GitHub yet'}</p><h1>Projects</h1></div><div class="pair">${btn('readGithub', icon('refresh'), `round ${S.gh.busy ? 'busy' : ''}`, 'aria-label="Read GitHub again"')}${btn('projectForm', icon('plus'), 'round', 'aria-label="Add a project"')}</div></header>
     <div class="chips">${['All', 'Live', 'Building', 'Paused'].map((f) => btn('filter', f, 'chip', `data-v="${f}" aria-pressed="${S.filter === f}"`)).join('')}</div>
-    ${list.map((p) => {
-      const open = S.open === p.id;
-      return `<article class="project"><button data-act="project" data-id="${p.id}" aria-expanded="${open}"><i class="dot ${p.status}"></i><span class="grow"><b>${esc(p.name)}</b><span class="soft">${p.status}${p.updated ? `, updated ${ago(p.updated)}` : ''}</span></span><span class="mono v">${esc(p.v)}</span><span class="turn ${open ? 'up' : ''}">${icon('down', 18)}</span></button>
-      ${open ? `<div class="inside">${p.err ? `<p class="hot">${esc(p.err)}</p>` : ''}<p>${p.next ? `<b class="amber">Next</b> ${esc(p.next)}` : '<span class="soft">Nothing planned next</span>'}</p>${p.log.map((l) => `<div class="log"><span class="mono">${l.d ? c.fmt(l.d, { day: 'numeric', month: 'short' }) : ''}</span><span>${esc(l.t)}</span></div>`).join('')}${btn('projectForm', 'Edit', 'link', `data-id="${p.id}"`)}</div>` : ''}</article>`;
-    }).join('') || `<p class="empty">Nothing is ${S.filter === 'All' ? 'here yet' : S.filter.toLowerCase()} right now</p>`}</main>`;
+    ${list.length ? `<div class="drawer ${move.moving() ? 'deal' : ''}" id="drawer">${list.map((p, i) => btn('openFile', `<span class="tab">${esc(p.name)}</span><span class="edge"><span class="stamp ${p.status}">${p.status}</span><span class="when">${p.err ? 'GitHub had a problem' : p.updated ? `Changed ${ago(p.updated)}` : 'No changes read yet'}</span><span class="ver">${esc(p.v)}</span></span>`, 'file', `data-id="${p.id}" style="--i:${i};--tab:${i % 3};background:${manila(i, list.length)}" aria-label="${esc(`${p.name}, ${p.status}${p.v ? `, version ${p.v}` : ''}. Open the file`)}"`)).join('')}<div class="front" aria-hidden="true"><i></i><span>${list.length} ${list.length === 1 ? 'file' : 'files'}</span></div></div>` : `<p class="empty">Nothing is ${S.filter === 'All' ? 'here yet' : S.filter.toLowerCase()} right now</p>`}</main>`;
 }
 
 // ---- People: me in the middle, friends further out the longer it's been ----
@@ -248,22 +270,22 @@ function metSay(p) {
 }
 const tone = (q) => (!q.last ? 'never' : q.since > (q.gap ?? 60) + 7 ? 'late' : 'ok');
 function peopleScreen() {
-  const W = 372, H = 440, spots = c.orbit(db, t, W, H), far = db.people.filter((p) => p.far), month = db.meets.filter((m) => m.d.slice(0, 7) === t.slice(0, 7)).length;
+  const W = 372, H = 360, spots = c.orbit(db, t, W, H), far = db.people.filter((p) => p.far), month = db.meets.filter((m) => m.d.slice(0, 7) === t.slice(0, 7)).length;
   const cur = c.person(db, S.who) ?? c.overdue(db, t)[0] ?? spots[0]?.p ?? far[0];
-  const ring = (k, dash) => `<ellipse cx="186" cy="220" rx="${(W / 2 - 34) * k}" ry="${(H / 2 - 42) * k}" ${dash ? 'stroke-dasharray="2 8" stroke-linecap="round"' : ''}/>`;
+  const ring = (k, dash) => `<circle cx="186" cy="180" r="${152 * k}" ${dash ? 'stroke-dasharray="2 8" stroke-linecap="round"' : ''}/>`;
   // Friends I last saw on the same day are joined up.
   let arcs = '';
   for (const d of new Set(spots.map((q) => q.last).filter(Boolean))) {
     const g = spots.filter((q) => q.last === d).sort((a, b) => a.at - b.at);
     if (g.length < 2) continue;
     const gaps = g.map((q, i) => (i ? q.at - g[i - 1].at : q.at + 2 * Math.PI - g.at(-1).at)), first = gaps.indexOf(Math.max(...gaps)), row = [...g.slice(first), ...g.slice(0, first)]; // start after the widest gap, so the line never crosses me
-    arcs += row.slice(1).map((q, i) => `<path class="${tone(q)}" d="M${row[i].x} ${row[i].y}Q${186 + ((row[i].x + q.x) / 2 - 186) * 1.35} ${220 + ((row[i].y + q.y) / 2 - 220) * 1.35} ${q.x} ${q.y}"/>`).join('');
+    arcs += row.slice(1).map((q, i) => `<path class="${tone(q)}" d="M${row[i].x} ${row[i].y}Q${186 + ((row[i].x + q.x) / 2 - 186) * 1.35} ${180 + ((row[i].y + q.y) / 2 - 180) * 1.35} ${q.x} ${q.y}"/>`).join('');
   }
   const pickAttr = (p) => `data-id="${p.id}" aria-pressed="${p === cur}" aria-label="${esc(`${p.name}. ${metSay(p)}`)}"`;
   return `<main class="scroll" id="scroll"><header class="top"><div><p class="mono">${month ? `${month} ${month === 1 ? 'meetup' : 'meetups'} in ${c.fmt(t, { month: 'long' })}` : `No meetup yet in ${c.fmt(t, { month: 'long' })}`}</p><h1>People</h1></div>${btn('friendForm', icon('plus'), 'round', 'aria-label="Add a friend"')}</header>
     ${!db.people.length ? `<p class="empty">Add the friends you want to keep seeing. The longer it's been since you met, the further out they drift.</p>${btn('friendForm', 'Add a friend', 'main')}` : `
-    ${spots.length ? `<div class="orbit"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" fill="none" aria-hidden="true"><g class="rings">${ring(0.51)}${ring(0.66)}${ring(0.81)}${ring(1, true)}</g><g class="arcs">${arcs}</g></svg><span class="me">You</span>
-      ${spots.map((q) => btn('who', `${face(q.p, tone(q))}<span>${esc(q.p.name)}</span>`, 'friend', `style="left:${(q.x / W) * 100}%;top:${(q.y / H) * 100}%" ${pickAttr(q.p)}`)).join('')}</div>
+    ${spots.length ? `<div class="orbit ${move.moving() ? 'turning' : ''}" style="--from:${move.orbitDelay()};--turn:${move.ORBIT}s"><div class="disc"><svg viewBox="0 0 ${W} ${H}" fill="none" aria-hidden="true"><g class="rings">${ring(0.51)}${ring(0.66)}${ring(0.81)}${ring(1, true)}</g><g class="arcs">${arcs}</g></svg>
+      ${spots.map((q) => btn('who', `<span class="level">${face(q.p, tone(q))}<span class="tag">${esc(q.p.name)}</span></span>`, 'friend', `style="left:${(q.x / W) * 100}%;top:${(q.y / H) * 100}%" ${pickAttr(q.p)}`)).join('')}</div><span class="me">You</span></div>
       <p class="hint">Friends drift out until you meet again</p>` : ''}
     ${cur ? `<section class="whocard"><h2>${esc(cur.name)}</h2><p class="soft">${esc(metSay(cur))}</p><div class="two">${btn('meetForm', 'We met up', 'main', `data-id="${cur.id}"`)}${btn('friend', 'Details', 'plain', `data-id="${cur.id}"`)}</div></section>` : ''}
     ${far.length ? `<h2 class="part">Further away</h2><p class="soft small">You won't be asked about meeting them</p><div class="fars">${far.map((p) => btn('who', `${face(p, 'far')}<span class="grow"><b>${esc(p.name)}</b><span>${esc(p.place || 'Far away')}</span></span>`, 'farone', pickAttr(p))).join('')}</div>` : ''}`}</main>`;
@@ -275,15 +297,36 @@ function blessScreen() {
   const years = c.blessYears(db), n = db.blessings.length;
   if (S.year && !years.includes(S.year)) S.year = 0;
   const pool = db.blessings.filter((b) => !S.year || b.y === S.year), cur = pool.find((b) => b.id === S.bless) ?? (S.year ? pool[0] : c.blessOf(db, t));
-  const threads = c.treeOf(db), lit = threads.find((x) => x.id === cur?.id);
-  const draw = (x, on) => `<g ${on ? 'class="lit"' : `style="color:${yearTint(x.yi, years.length)}" ${S.year && x.y !== S.year ? 'opacity=".18"' : ''}`}><path d="${x.d}"/><circle cx="${x.x}" cy="${x.py}" r="${on ? 8 : 4}"/></g>`;
   const byYear = [...(S.year ? [S.year] : years)].sort((a, b) => b - a);
   return `<main class="scroll" id="scroll"><header class="top"><div><p class="mono">${n ? `${n} good ${n === 1 ? 'thing' : 'things'} since ${years[0]}` : 'Good things that happened'}</p><h1>Blessings</h1></div>${btn('blessForm', icon('plus'), 'round', 'aria-label="Add a blessing"')}</header>
     ${!n ? `<p class="empty">Add something that went well, big or small. Each one grows a thread on your tree.</p>${btn('blessForm', 'Add the first one', 'main')}` : `
-    <svg class="tree" viewBox="0 20 412 420" fill="none" stroke-linecap="round" role="img" aria-label="A tree with ${n} lights, one for each blessing">${threads.filter((x) => x !== lit).map((x) => draw(x)).join('')}${lit ? draw(lit, true) : ''}</svg>
+    <div class="treebox"><canvas id="tree" tabindex="0" role="button" aria-label="Open the tree, ${n} lights, one for each blessing"></canvas><p class="hint">Tap the tree to look around it</p></div>
     <div class="chips years">${years.map((y, i) => btn('year', `<i style="background:${yearTint(i, years.length)}"></i>${y}`, 'chip', `data-v="${y}" aria-pressed="${S.year === y}"`)).join('')}</div>
-    ${cur ? `<section class="blesscard"><div class="grow"><p class="mono">From ${cur.y}</p><h2>${esc(cur.text)}</h2></div>${pool.length > 1 ? btn('another', 'Another', 'main', `data-id="${cur.id}"`) : ''}</section>` : ''}
+    ${cur ? `<section class="blesscard" data-id="${cur.id}"><div class="grow"><p class="mono">From ${cur.y}</p><h2>${esc(cur.text)}</h2></div>${pool.length > 1 ? btn('another', 'Another', 'main', `data-id="${cur.id}"`) : ''}</section>` : ''}
     ${byYear.map((y) => `<h2 class="part">${y}</h2>${db.blessings.filter((b) => b.y === y).sort((a, b) => b.at - a.at).map((b) => btn('blessForm', esc(b.text), 'blessrow', `data-id="${b.id}"`)).join('')}`).join('')}`}</main>`;
+}
+
+const tintOf = (i, n) => yearTint(i, n);
+let small, big; // the tree on the tab, and the one that fills the screen
+function drawTree() {
+  const el = $('#tree');
+  if (!el) return;
+  const cur = $('.blesscard')?.dataset.id;
+  small = move.tree(el, move.grow(db.blessings, tintOf), { lit: cur, year: S.year, onOpen: () => on.openTree(), still: () => !!(S.full || S.sheet || S.j || S.file) });
+}
+// The tree on its own: spin, tilt, zoom, tap a light.
+function treeFull() {
+  const b = db.blessings.find((x) => x.id === S.bless) ?? c.blessOf(db, t);
+  return `<div class="treefull" role="dialog" aria-modal="true" aria-label="Your tree" tabindex="-1"><canvas id="bigtree" tabindex="0" aria-label="Tree. Arrow keys spin it, plus and minus zoom"></canvas>
+    <div class="treetop"><span class="soft">Drag to spin, pinch to zoom, tap a light</span>${btn('closeTree', icon('x', 22), 'round', 'aria-label="Close the tree"')}</div>
+    <div class="treezoom">${btn('treeZoom', icon('plus', 22), 'round', 'data-v="1.4" aria-label="Zoom in"')}${btn('treeZoom', icon('minus', 22), 'round', 'data-v="0.71" aria-label="Zoom out"')}</div>
+    <section class="treesay" aria-live="polite"><p class="mono">From ${b.y}</p><h2>${esc(b.text)}</h2></section></div>`;
+}
+function pickLight(id) {
+  const b = db.blessings.find((x) => x.id === id);
+  S.bless = id;
+  big?.pick(id);
+  $('.treesay').innerHTML = `<p class="mono">From ${b.y}</p><h2>${esc(b.text)}</h2>`;
 }
 
 const TABS = [['line', 'Timeline'], ['goals', 'Goals'], ['people', 'People'], ['bless', 'Blessings'], ['projects', 'Projects']];
@@ -296,8 +339,11 @@ function render() {
   else base.innerHTML = `${{ line: lineScreen, goals: goalsScreen, people: peopleScreen, bless: blessScreen, projects: projectsScreen }[S.tab]()}<div class="fade ${S.tab === 'line' && S.view !== 'year' ? 'tall' : ''}"></div>
     <nav aria-label="Main">${TABS.map(([id, l]) => btn('tab', `${icon(id)}<span>${l}</span>`, '', `data-v="${id}" ${S.tab === id ? 'aria-current="page"' : ''}`)).join('')}</nav>`;
   if (same && $('#scroll')) $('#scroll').scrollTop = top;
+  move.setMotion(db.settings.motion !== false);
   drawLine();
   drawMap();
+  drawTree();
+  riffle();
   $('.months-row [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   photos();
   renderOver();
@@ -309,7 +355,7 @@ function drawLine() {
   if (!box) return;
   $('svg.trace', box)?.remove();
   const X = 30, nodes = [...box.querySelectorAll('[data-node]')].map((el) => ({ el, kind: el.dataset.node, goal: el.dataset.goal, i: Number(el.dataset.i), y: el.offsetTop + (['drift', 'check', 'nudge'].includes(el.dataset.node) ? 22 : 11) }));
-  const H = box.offsetHeight, wave = (x, a, b, k) => { const m = (b - a) / 2, s = k % 2 ? 7 : -7; return `C${x + s} ${a + m * 0.7} ${x + s} ${b - m * 0.7} ${x} ${b}`; };
+  const H = box.offsetHeight;
   const lane = {}, out = [], dots = [];
   const main = nodes.filter((n) => n.kind !== 'drift' && n.kind !== 'pruned' && n.kind !== 'plan');
   // A branch leaves the line at the goal's last log and climbs to where it is now.
@@ -332,8 +378,7 @@ function drawLine() {
     const cut = nodes.find((n) => n.kind === 'pruned' && n.goal === g.id);
     if (cut) { branch(Math.max(cut.y + 40, lastLog(g.id)), 58, cut.y, '#A08B6C'); dots.push(`<path d="M50 ${cut.y + 3}l16-6" stroke="#A08B6C" stroke-width="3"/>`); }
   }
-  let d = '';
-  main.forEach((n, k) => { d += k ? wave(X, main[k - 1].y, n.y, k) : `M${X} ${n.y}`; });
+  const ys = main.map((n) => n.y), d = move.lineD(ys, X, null);
   const dia = (y, f) => `<path d="m${X} ${y - 9} 9 9-9 9-9-9z" fill="${f}"/>`;
   for (const n of nodes) {
     if (n.kind === 'today') dots.push(`<circle cx="${X}" cy="${n.y}" r="10" fill="${db.entries[t] ? '#F59A2E' : '#17100A'}" stroke="#F59A2E" stroke-width="4"/>`);
@@ -347,7 +392,8 @@ function drawLine() {
     else if (n.kind === 'plan') dots.push(`<path d="m${X} ${n.y - 8} 8 8-8 8-8-8z" fill="#17100A" stroke="#7CC4B0" stroke-width="3"/>`);
     else if (n.kind === 'entry' || n.kind === 'start') dots.push(`<circle cx="${X}" cy="${n.y}" r="8" fill="#F5E8CF"/>`);
   }
-  box.insertAdjacentHTML('afterbegin', `<svg class="trace" width="84" height="${H}" fill="none" stroke-linecap="round" aria-hidden="true"><path d="M${X} ${nodes[0].y}V-14" stroke="#6B563C" stroke-width="3" stroke-dasharray="3 6"/>${out.join('')}<path d="${d}" stroke="#F59A2E" stroke-width="5"/><g stroke="#17100A" stroke-width="3">${dots.join('')}</g></svg>`);
+  box.insertAdjacentHTML('afterbegin', `<svg class="trace" width="84" height="${H}" fill="none" stroke-linecap="round" aria-hidden="true"><path d="M${X} ${nodes[0].y}V-14" stroke="#6B563C" stroke-width="3" stroke-dasharray="3 6"/>${out.join('')}<path class="spine" d="${d}" stroke="#F59A2E" stroke-width="5"/><g stroke="#17100A" stroke-width="3">${dots.join('')}</g></svg>`);
+  move.sway($('.spine', box), ys, X, () => !!(S.j || S.sheet));
 }
 
 // Photos load only when their row comes near the screen.
@@ -470,6 +516,7 @@ const sheetBody = {
       ${btn('toggleRemind', `<span class="grow">Nightly reminder</span><i class="switch ${s.remind ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${s.remind}"`)}
       ${s.remind ? `<label class="field">Remind me at<input id="time" type="time" value="${esc(s.time)}"></label>` : ''}
       ${btn('toggleLock', `<span class="grow">Lock with fingerprint<span class="soft">Writing tonight still works without it</span></span><i class="switch ${s.lock ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${s.lock}"`)}
+      ${btn('toggleMotion', `<span class="grow">Gentle motion<span class="soft">The line sways, friends circle, the tree turns</span></span><i class="switch ${s.motion !== false ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${s.motion !== false}"`)}
       <p class="label">I talk in</p><div class="chips">${[['en-US', 'English'], ['ms-MY', 'Malay']].map(([v, l]) => btn('lang', l, 'chip', `data-v="${v}" aria-pressed="${s.lang === v}"`)).join('')}</div>
       <label class="field">Gemini key for a better tidy-up (optional)<input id="key" type="password" value="${esc(phone.aiKey())}" autocomplete="off" spellcheck="false"></label>
       <p class="soft small">Without a key, tidying happens on this phone. With one, what you say in the journal and check-ins is sent to Google, and on its free plan Google may use them to improve its products.</p>
@@ -525,11 +572,19 @@ function journalHtml() {
 let overKey = '';
 let backTo;
 function renderOver() {
-  const over = $('#over'), key = S.j ? `j${S.j.step}${!!S.j.quit}${S.j.q ?? ''}` : S.sheet && !S.locked ? S.sheet.kind + (S.sheet.step ?? '') + (S.sheet.id ?? S.sheet.d ?? '') + (S.sheet.sure ?? '') : '';
+  const over = $('#over'), key = S.full && !S.locked ? 'tree' : S.j ? `j${S.j.step}${!!S.j.quit}${S.j.q ?? ''}` : S.sheet && !S.locked ? S.sheet.kind + (S.sheet.step ?? '') + (S.sheet.id ?? S.sheet.d ?? '') + (S.sheet.sure ?? '') : S.file && !S.locked && db.projects.some((p) => p.id === S.file) ? `file${S.file}` : '';
   const fresh = key !== overKey, top = $('.sheet', over)?.scrollTop ?? 0;
   if (!overKey && key) backTo = document.activeElement?.dataset?.act;
+  if (key === 'tree') {
+    if (!fresh) return;
+    over.innerHTML = treeFull(); $('#base').inert = true; overKey = key;
+    big = move.tree($('#bigtree'), move.grow(db.blessings, tintOf), { lit: S.bless ?? c.blessOf(db, t).id, year: S.year, full: true, onPick: pickLight });
+    $('.treefull').focus({ preventScroll: true });
+    return;
+  }
   over.innerHTML = S.j ? `<div class="journal ${S.j.check ? 'checkin' : ''} ${fresh && !S.j.q ? 'rise' : ''}" role="dialog" aria-modal="true" aria-label="${S.j.check ? 'Check-in' : 'Journal'}" tabindex="-1">${journalHtml()}</div>`
-    : key ? `<button class="scrim" data-act="close" aria-label="Close"></button><div class="sheet ${fresh ? 'rise' : ''}" role="dialog" aria-modal="true" tabindex="-1"><span class="grab"></span>${sheetBody[S.sheet.kind](S.sheet)}</div>` : '';
+    : key.startsWith('file') ? fileHtml(db.projects.find((p) => p.id === S.file), fresh && !S.filed && move.moving()) : key ? `<button class="scrim" data-act="close" aria-label="Close"></button><div class="sheet ${fresh ? 'rise' : ''}" role="dialog" aria-modal="true" tabindex="-1"><span class="grab"></span>${sheetBody[S.sheet.kind](S.sheet)}</div>` : '';
+  if (key.startsWith('file')) S.filed = true;
   $('#base').inert = !!key;
   if (fresh && key) $('[role=dialog]', over).focus({ preventScroll: true });
   else if (key && $('.sheet', over)) $('.sheet', over).scrollTop = top;
@@ -886,6 +941,10 @@ const on = {
   notNow: ({ id }) => change(`Okay, I'll leave ${c.person(db, id).name} for a month`, () => { c.person(db, id).quiet = c.addDays(t, 30); db.nudge.off = true; }),
   // Blessings
   toBless: ({ id }) => { Object.assign(S, { tab: 'bless', bless: id, year: 0 }); render(); $('#scroll').scrollTop = 0; },
+  openTree: () => { S.full = true; renderOver(); },
+  closeTree: () => { S.full = false; big = null; move.resetView(); render(); },
+  treeZoom: ({ v }) => big?.zoom(Number(v)),
+  toggleMotion: async () => { db.settings.motion = db.settings.motion === false; await commit(); },
   year: ({ v }) => { S.year = S.year === Number(v) ? 0 : Number(v); S.bless = null; render(); },
   another: ({ id }) => { const pool = db.blessings.filter((b) => b.id !== id && (!S.year || b.y === S.year)); S.bless = pool[Math.floor(Math.random() * pool.length)].id; render(); },
   blessForm: ({ id }) => { const b = id && db.blessings.find((x) => x.id === id); show('blessForm', { id, f: b ? { ...b } : { text: '', y: c.yearOf(t) } }); },
@@ -922,8 +981,15 @@ const on = {
   toggleSuggest: () => { db.settings.suggest = !db.settings.suggest; commit(); },
   // Projects
   filter: ({ v }) => { S.filter = v; render(); },
-  project: ({ id }) => { S.open = S.open === id ? null : id; render(); },
-  toProject: ({ name }) => { Object.assign(S, { tab: 'projects', filter: 'All', open: db.projects.find((p) => p.name === name)?.id ?? null }); render(); },
+  openFile: ({ id }) => { S.file = id; S.filed = false; renderOver(); },
+  closeFile: () => {
+    const box = $('.casefile');
+    S.file = null;
+    if (!box || !move.moving()) { renderOver(); return; }
+    box.classList.remove('opening'); box.classList.add('closing');
+    setTimeout(renderOver, 260);
+  },
+  toProject: ({ name }) => { Object.assign(S, { tab: 'projects', filter: 'All', file: db.projects.find((p) => p.name === name)?.id ?? null, filed: false }); render(); },
   readGithub: () => readGithub(true),
   projectForm: ({ id }) => show('projectForm', { f: id ? { ...db.projects.find((p) => p.id === id) } : { name: '', repo: '', status: 'Building', next: '', v: '' } }),
   status: ({ v }) => { form().status = v; renderOver(); },
@@ -1016,7 +1082,9 @@ async function restore(files) {
 function back() {
   if (S.j?.check && S.j.step !== 'talk' && S.j.q) { on.checkBack(); return true; }
   if (S.j) { if (S.j.quit) on.keepWriting(); else on.closeJournal(); return true; }
+  if (S.full) { on.closeTree(); return true; }
   if (S.sheet) { on.close(); return true; }
+  if (S.file) { on.closeFile(); return true; }
   if (!S.locked && S.tab !== 'line') { on.tab({ v: 'line' }); return true; }
   return false;
 }
@@ -1030,7 +1098,7 @@ document.addEventListener('visibilitychange', () => {
   if (!db || broken) return;
   if (document.hidden) { left = Date.now(); return; }
   t = c.today();
-  if (db.settings.lock && left && Date.now() - left > 60000 && !S.locked) { S.locked = true; S.sheet = null; if (S.j?.check) { if (S.j.step === 'talk') on.closeJournal(); S.j = null; } if (S.j?.edit) S.j = null; render(); if (!S.j) unlock(); return; }
+  if (db.settings.lock && left && Date.now() - left > 60000 && !S.locked) { S.locked = true; S.sheet = null; S.full = false; S.file = null; if (S.j?.check) { if (S.j.step === 'talk') on.closeJournal(); S.j = null; } if (S.j?.edit) S.j = null; render(); if (!S.j) unlock(); return; }
   refreshNudge();
   if (!S.j && !S.sheet) render();
   phone.schedule(db).catch(() => {});

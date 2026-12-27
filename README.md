@@ -9,9 +9,9 @@
   <img src="screenshots/goals.png" width="170" alt="Goals drawn as a line map by category">
   <img src="screenshots/wheel.png" width="170" alt="A wheel with six parts of life scored out of 5, compared with last month">
   <img src="screenshots/people.png" width="170" alt="Friends circling around me, further out the longer it has been since we met">
-  <img src="screenshots/blessings.png" width="170" alt="A tree of light with one thread for each blessing">
+  <img src="screenshots/blessings.png" width="170" alt="A 3D tree of light with one thread for each blessing">
   <img src="screenshots/year.png" width="170" alt="The year as dots, one for each day">
-  <img src="screenshots/projects.png" width="170" alt="Project list with versions and recent changes">
+  <img src="screenshots/projects.png" width="170" alt="Projects as manila folders in a drawer, each with a status stamp">
 </p>
 
 <p align="center"><sub>Everything in these screenshots is made up.</sub></p>
@@ -22,9 +22,9 @@
 - For the journal, I tap the mic, talk for a minute, and it gets tidied up. Typing and adding a picture work too. There's a nightly reminder and a home screen widget.
 - Goals are a line map. Each category is a branch, the most important goal is its first stop, and up to three can be in focus until the quarter ends.
 - The wheel sits next to the map in Goals. Once a month, seven quick questions ask how close each part of life is to where I want it. It shows what moved since last time, and a low part can become a goal in focus.
-- People puts me in the middle with friends around me. The longer since we last met, the further out they drift. Each one can have a photo.
-- Blessings keeps the good things that happened. Each one is a thread in a tree, and newer years reach further out.
-- Projects reads versions and recent changes from GitHub.
+- People puts me in the middle with friends slowly circling me. The longer since we last met, the further out they drift. Each one can have a photo.
+- Blessings keeps the good things that happened. Each one is a thread in a 3D tree, and newer years reach further out. Tapping the tree opens it full screen to spin, tilt and zoom, and tapping a light shows that blessing.
+- Projects is a drawer of case files. Tapping a folder pulls it out and opens it, with the version, what's next and recent changes read from GitHub.
 
 A day ends at 4am, so writing at half past midnight still counts for the day before. An entry is for today by default. If yesterday is still empty, a **Today / Yesterday** switch at the top of the journal saves it there instead.
 
@@ -51,6 +51,10 @@ The idea comes from the wheel of life exercise, in the version Ali Abdaal uses.
 ### Blessings
 
 I write or say them myself. There's a switch, off by default, that offers one line from a journal entry after I save it. That check looks for words like "laughed" or "grateful" on the phone, and nothing is added until I tap **Keep it**. One blessing shows on the timeline each day.
+
+### Motion
+
+The timeline sways a little, friends circle, the tree turns and the files flick into place. It pauses when the app is in the background. **Settings > Gentle motion** turns it off, and it stays off when the phone is set to remove animations. The drawing code is in `motion.js`, with no 3D library.
 
 ### Drifting and pruning
 
