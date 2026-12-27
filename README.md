@@ -7,6 +7,7 @@
 <p align="center">
   <img src="screenshots/timeline.png" width="170" alt="Timeline with journal entries, a release and a goal branching off">
   <img src="screenshots/goals.png" width="170" alt="Goals drawn as a line map by category">
+  <img src="screenshots/wheel.png" width="170" alt="A wheel with six parts of life scored out of 5, compared with last month">
   <img src="screenshots/year.png" width="170" alt="The year as dots, one for each day">
   <img src="screenshots/projects.png" width="170" alt="Project list with versions and recent changes">
 </p>
@@ -18,9 +19,22 @@
 - The timeline puts every journal entry, goal log and app release on one line, newest first. A goal that goes quiet branches off it.
 - For the journal, I tap the mic, talk for a minute, and it gets tidied up. Typing and adding a picture work too. There's a nightly reminder and a home screen widget.
 - Goals are a line map. Each category is a branch, the most important goal is its first stop, and up to three can be in focus until the quarter ends.
+- The wheel sits next to the map in Goals. Once a month, seven quick questions ask how close each part of life is to where I want it. It shows what moved since last time, and a low part can become a goal in focus.
 - Projects reads versions and recent changes from GitHub.
 
 A day ends at 4am, so writing at half past midnight still counts for the day before. Yesterday can be filled in one day late.
+
+### The monthly check-in
+
+A card shows up on the timeline from the 1st and goes away after a week. I can also start from **Goals > Wheel** on any day.
+
+- Six questions match the goal categories, plus one about joy. Each answer is one tap, from "Nowhere near" (1) to "Right where I want it" (5).
+- Any question can be skipped. A skipped part is a gap in the wheel and never counts as the lowest.
+- If I stop halfway, the answers wait until the month ends. They become a check-in only when I save.
+- There is one check-in a month. Doing it again replaces that month, after telling me.
+- The cream line is the check-in before this one, drawn only where something changed. Red marks the lowest part.
+
+The idea comes from the wheel of life exercise, in the version Ali Abdaal uses.
 
 ### Drifting and pruning
 
@@ -32,7 +46,7 @@ A day ends at 4am, so writing at half past midnight still counts for the day bef
 
 ## Where the data lives
 
-Entries, goals and photos stay on the phone and never go into this repo. A copy goes to `Documents/LifeHub` after every change, and that copy is not encrypted. The app talks to GitHub for public project info and, only if you add a Gemini key in Settings, to Google for the tidy-up. Voice typing uses the phone's own speech service.
+Entries, goals, check-ins and photos stay on the phone and never go into this repo. A copy goes to `Documents/LifeHub` after every change, and that copy is not encrypted. The app talks to GitHub for public project info and, only if you add a Gemini key in Settings, to Google for the tidy-up. Voice typing uses the phone's own speech service.
 
 ## Make your own copy
 
@@ -76,7 +90,7 @@ Go to **Actions > Android APK > Run workflow**. When it finishes, `LifeHub.apk` 
 |---|---|
 | The GitHub account that Projects reads | `OWNER` in `phone.js` |
 | The starting project list | `EMPTY` in `core.js`, or edit projects inside the app |
-| Goal categories | `AREAS` in `core.js` |
+| Goal categories | `AREAS` in `core.js`, and their check-in questions in `ASK` |
 | The date the line starts | `LINE_START` in `core.js`. The tests and a few labels assume 2027, so run `node test.mjs` after |
 
 
@@ -84,7 +98,7 @@ Go to **Actions > Android APK > Run workflow**. When it finishes, `LifeHub.apk` 
 
 | File | What it does |
 |---|---|
-| `core.js` | The rules: days, streaks, drifting, the timeline, tidying, reading backup files |
+| `core.js` | The rules: days, streaks, drifting, check-ins, the timeline, tidying, reading backup files |
 | `store.js` | Saving, photos and backups |
 | `phone.js` | Voice, lock, widget, reminders, GitHub, Gemini |
 | `app.js`, `styles.css` | Screens |

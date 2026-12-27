@@ -82,4 +82,31 @@ const evil = c.merge(c.EMPTY(), { app: 'LifeHub', entries: { nope: { text: 'x' }
 assert.deepEqual([Object.keys(evil.entries).length, evil.entries['2027-01-02'].photo], [1, null]);
 assert.match(evil.goals[0].id, /^[\w-]+$/);
 
+// Check-ins: skipped is not zero, ties, all top, once a month, backup, and data from before they existed
+const check = (scores, o = {}) => c.cleanCheck({ d: '2027-03-01', s: Object.fromEntries(c.AREAS.map((a, i) => [a, scores[i]])), joy: 4, at: 1, ...o });
+assert.deepEqual(c.QUESTIONS.map((q) => q.area), [...c.AREAS, 'Joy']);
+assert.deepEqual(c.lowest(check([4, 3, 0, 2, 4, 3])), ['Personal'], 'a skipped part is never the lowest');
+assert.equal('Health' in check([4, 3, 0, 2, 4, 3]).s, false, 'a skipped part has no score');
+assert.deepEqual(c.lowest(check([4, 2, 3, 2, 4, 3])), ['Financial', 'Personal'], 'ties are all named');
+assert.deepEqual(c.lowest(check([5, 5, 5, 5, 5, 5])), [], 'no low part when everything is at the top');
+assert.deepEqual(c.lowest(check([0, 0, 0, 0, 0, 0])), []);
+assert.equal(check([0, 0, 0, 0, 0, 0], { joy: 0 }), null, 'an empty check-in is not a check-in');
+assert.equal(c.moved(check([4, 3, 3, 2, 4, 3]), check([4, 3, 2, 3, 4, 3]), 'Personal'), -1);
+assert.equal(c.moved(check([4, 3, 3, 2, 4, 3]), check([4, 3, 0, 3, 4, 3]), 'Health'), 0);
+assert.equal(c.moved(check([4, 3, 3, 2, 4, 3]), undefined, 'Health'), 0);
+const life = c.EMPTY();
+assert.ok(c.checkDue(life, '2027-01-01') && c.checkDue(life, '2027-01-07'));
+assert.ok(!c.checkDue(life, '2027-01-08') && !c.checkDue(life, '2026-12-27'));
+assert.deepEqual(c.timeline(life, '2027-03-01').map((r) => r.kind), ['today', 'check', 'start']);
+life.checks = { '2026-12': check([4, 3, 2, 3, 4, 3], { note: 'busy' }), '2027-02': check([4, 3, 3, 2, 4, 3]) };
+assert.ok(!c.checkDue(life, '2027-02-01'));
+assert.equal(c.checkBefore(life, '2027-02'), '2026-12', 'a missed month compares with the one before it');
+assert.equal(c.checkBefore(life, '2026-12'), undefined);
+assert.deepEqual(c.merge(c.EMPTY(), JSON.parse(c.exportFile(life))).checks, life.checks, 'a backup carries every check-in');
+const redone = structuredClone(life); redone.checks['2027-02'] = check([5, 5, 5, 5, 5, 5], { at: 9 });
+assert.equal(c.merge(redone, JSON.parse(c.exportFile(life))).checks['2027-02'].s.Career, 5, 'an older backup never replaces a newer check-in');
+const { checks: _, ...older } = JSON.parse(c.exportFile(life));
+assert.deepEqual(c.merge(life, older).checks, life.checks, 'a backup from before check-ins leaves them alone');
+assert.deepEqual(c.merge(c.EMPTY(), { app: 'LifeHub', entries: {}, checks: { '2027-13': check([1]), nope: check([1]), '2027-01': { s: { Career: 99, Health: '3', Evil: 2 } }, '2027-02': null } }).checks, {});
+
 console.log('All tests passed');

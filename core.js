@@ -85,6 +85,32 @@ export function drift(g, t) {
 }
 export const nextSaturday = (t) => { const w = new Date(utc(t)).getUTCDay(); return addDays(t, (6 - w + 7) % 7 || 7); };
 
+// ---- The monthly check-in: how close each part of life is to where I want it, 1 to 5. A skipped part has no score at all. ----
+export const CHECK_WORDS = ['Nowhere near', 'A long way off', 'About halfway', 'Nearly there', 'Right where I want it'];
+export const JOY_WORDS = ['Hardly any', 'Not much', 'Some', 'Quite a bit', 'Plenty'];
+const ASK = {
+  Career: ['How close is your career to where you want it?', 'Work, skills, what you are learning'],
+  Financial: ['How close are your finances to where you want them?', 'Saving, spending, feeling in control. No amounts'],
+  Health: ['How close is your health to where you want it?', 'Sleep, food, moving, how your body feels'],
+  Personal: ['How close is your personal life to where you want it?', 'Hobbies, your own projects, time for yourself'],
+  Relationship: ['How close are your relationships to where you want them?', 'Family, friends, the people you care about'],
+  Religion: ['How close is your faith to where you want it?', 'However you practise it day to day'],
+};
+export const QUESTIONS = [...AREAS.map((area) => ({ area, q: ASK[area]?.[0] ?? `How close is ${area} to where you want it?`, hint: ASK[area]?.[1] ?? '' })),
+  { area: 'Joy', q: 'How much joy is in your days right now?', hint: 'The extra one. It sits in the middle of the wheel' }];
+export const monthOf = (d) => d.slice(0, 7);
+export const monthName = (m, o = { month: 'long' }) => fmt(`${m}-01`, o);
+export const checkMonths = (db) => Object.keys(db.checks).sort();
+export const checkBefore = (db, m) => checkMonths(db).filter((x) => x < m).at(-1);
+export const checkDue = (db, t) => Number(t.slice(8)) <= 7 && !db.checks[monthOf(t)];
+// The lowest parts, ties included. None when everything scored is at the top.
+export function lowest(check) {
+  const scored = AREAS.filter((a) => check.s[a]), min = Math.min(...scored.map((a) => check.s[a]));
+  return min < 5 ? scored.filter((a) => check.s[a] === min) : [];
+}
+// How far a part moved between two check-ins. 0 when either one skipped it.
+export const moved = (check, last, area) => (check.s[area] && last?.s[area] ? check.s[area] - last.s[area] : 0);
+
 // ---- Timeline, newest first ----
 export function timeline(db, t) {
   const rows = [];
@@ -103,7 +129,7 @@ export function timeline(db, t) {
   const late = canWrite(db.entries, y, t) && Object.keys(db.entries).some((d) => d < y) ? [{ kind: 'late', d: y }] : [];
   const side = db.goals.map((g) => ({ g, drift: drift(g, t) })).filter((x) => x.drift).map((x) => ({ kind: 'drift', d: t, ...x }));
   const plans = db.goals.filter((g) => !g.pruned && !isDone(g) && g.plan && g.plan >= t).sort((a, b) => (a.plan < b.plan ? -1 : 1)).map((g) => ({ kind: 'plan', d: t, g }));
-  return [{ kind: 'today', d: t }, ...side, ...plans, ...late, ...rows];
+  return [{ kind: 'today', d: t }, ...(checkDue(db, t) ? [{ kind: 'check', d: t }] : []), ...side, ...plans, ...late, ...rows];
 }
 
 // One event per project per day, so ten builds in an evening stay one dot on the line.
@@ -157,6 +183,11 @@ export function cleanGoal(g) {
     logs: list(g.logs).filter((l) => l && day(l.d)).map((l) => ({ d: l.d, n: str(l.n, 500) })).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)),
   };
 }
+export function cleanCheck(k) {
+  const score = (v) => (Number.isInteger(v) && v >= 1 && v <= 5 ? v : 0);
+  const s = Object.fromEntries(AREAS.map((a) => [a, score(k?.s?.[a])]).filter(([, n]) => n)), joy = score(k?.joy);
+  return joy || Object.keys(s).length ? { d: day(k.d) || '', s, joy, note: str(k.note, 5000), at: Number.isFinite(k.at) ? k.at : 0 } : null;
+}
 export function cleanProject(p) {
   return {
     id: safeId(p.id) || uid(), name: str(p.name, 60), repo: /^[\w.-]{1,100}$/.test(p.repo) ? p.repo : '',
@@ -166,7 +197,7 @@ export function cleanProject(p) {
 }
 
 export const EMPTY = () => ({
-  v: 1, install: uid(), welcomed: false, entries: {}, goals: [], events: {},
+  v: 1, install: uid(), welcomed: false, entries: {}, goals: [], events: {}, checks: {},
   projects: [['TrenOk', 'LRT-Kelana-Jaya-Alert', 'Live'], ['FinanceHub', 'Finance-Hub', 'Live'], ['Notes', 'Notes', 'Live'], ['FitnessHub', 'FitnessHub', 'Live'], ['Guitar coach', 'guitar', 'Building'], ['LifeHub', 'LifeHub', 'Building']]
     .map(([name, repo, status]) => cleanProject({ id: repo, name, repo, status })),
   settings: { remind: true, time: '22:30', lock: false, lang: 'en-US' },
@@ -200,6 +231,10 @@ export function merge(db, file) {
     if (i < 0) out.projects.push(p); else if (!out.projects[i].next) out.projects[i] = p;
   }
   for (const ev of Object.entries(file.events ?? {})) if (ev[1] && day(ev[1].d)) out.events[str(ev[0], 80)] ??= { d: ev[1].d, name: str(ev[1].name, 60), v: str(ev[1].v, 30) };
+  for (const [m, raw] of Object.entries(file.checks ?? {})) {
+    const k = isDay(`${m}-01`) && cleanCheck(raw);
+    if (k && (!out.checks[m] || k.at > out.checks[m].at)) out.checks[m] = k;
+  }
   out.welcomed = true;
   return countJournal(out);
 }

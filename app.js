@@ -7,7 +7,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (x) => ({ '&': '&amp;', '
 const ICON = {
   line: 'M12 3v18M12 14c0-4 6-2 6-7M18 7V4', goals: 'M5 21V4M5 4h13l-3 4.5 3 4.5H5', projects: 'M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4',
   mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3', check: 'm5 12 5 5 9-10', plus: 'M12 5v14M5 12h14',
-  gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0', down: 'm6 9 6 6 6-6', x: 'M6 6l12 12M18 6 6 18',
+  gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0', down: 'm6 9 6 6 6-6', x: 'M6 6l12 12M18 6 6 18', next: 'm9 6 6 6-6 6',
   photo: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01', camera: 'M3 8h4l2-3h6l2 3h4v11H3zM12 16a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6', lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',
 };
 const icon = (n, size = 24, w = 2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
@@ -17,7 +17,7 @@ const seg = (act, opts, now) => `<div class="seg">${opts.map(([v, l]) => btn(act
 let db;
 let broken = false; // true when saved data couldn't be read: never write over it
 let t = c.today();
-const S = { tab: 'line', view: 'line', shown: 60, open: null, filter: 'All', sheet: null, j: null, locked: false, q: '', gh: { busy: false, err: '' }, backupErr: '' };
+const S = { tab: 'line', view: 'line', goals: 'map', look: null, shown: 60, open: null, filter: 'All', sheet: null, j: null, locked: false, q: '', gh: { busy: false, err: '' }, backupErr: '' };
 
 // ---- Saving ----
 let backupTimer;
@@ -67,6 +67,7 @@ function rowHtml(r) {
   switch (r.kind) {
     case 'today': if (db.entries[t]) return btn('entrySheet', `<span class="grow">${label(c.beforeLine(t) ? 'Tonight, warming up' : 'Tonight')}<span class="clip">${esc(db.entries[t].text)}</span></span>${db.entries[t].photo ? photoTag(db.entries[t].photo, 'thumb', 'Photo from tonight') : ''}`, 'row wide', `data-node="today" data-d="${t}"`);
       return `<div class="row" data-node="today">${label(c.beforeLine(t) ? 'Tonight, warming up' : 'Tonight')}<b>Not written yet</b></div>`;
+    case 'check': return `<div class="row" data-node="check"><button class="drift check" data-act="startCheck"><span class="grow">${label(`${c.monthName(c.monthOf(t))} check-in`)}<b>How is life going overall?</b><span class="soft">${readCheck() ? 'You were partway through. Carry on' : '7 taps. Goes away after a week'}</span></span>${icon('next', 20, 2.5)}</button></div>`;
     case 'drift': return `<div class="row" data-node="drift" data-goal="${r.g.id}"><button class="drift" data-act="driftSheet" data-id="${r.g.id}">${label('Branching off', 'hot')}<b>${esc(r.g.title)}</b><span class="soft">Quiet for ${r.drift.quiet} days. Log it or prune it</span></button></div>`;
     case 'plan': return btn('goalSheet', `${label('Planned', 'teal')}<b>${esc(r.g.title)}</b><span class="soft">${r.g.plan === t ? 'Today' : c.fmt(r.g.plan, { weekday: 'long', day: 'numeric', month: 'long' })}</span>`, 'row', `data-node="plan" data-id="${r.g.id}"`);
     case 'late': return btn('write', `${label('Yesterday, still open')}<b>Write ${c.fmt(r.d, { weekday: 'long' })}, one day late</b>`, 'row', `data-node="late" data-d="${r.d}"`);
@@ -123,6 +124,7 @@ function foundHtml() {
 }
 
 const RANK = ['', '1st', '2nd', '3rd', '4th'];
+const openGoals = (area) => db.goals.filter((g) => g.area === area && !g.pruned && !c.isDone(g)).sort((a, b) => (a.rank || 9) - (b.rank || 9));
 const inFocus = (g) => !g.pruned && !c.isDone(g) && g.quest === c.quarter(t);
 const reached = (g) => g.target > 0 && c.count(g) >= g.target;
 const status = (g) => { const d = c.drift(g, t); return g.pruned ? `Pruned ${c.shortDay(g.pruned.d)}` : c.isDone(g) ? 'Done' : d ? `Quiet for ${d.quiet} days` : g.plan && g.plan >= t ? `Planned ${c.fmt(g.plan, { weekday: 'short' })}` : g.target ? `${c.count(g)} of ${g.target}` : g.logs.length ? progress(g) : ''; };
@@ -141,10 +143,56 @@ function goalsScreen() {
     for (let i = 0; i < goals.length; i += 4) tracks += `<div class="track">${goals.slice(i, i + 4).map(stopHtml).join('')}</div>`; // more than four goals: a second branch
     return `<section class="area"><h2>${esc(area)}</h2>${tracks || `<div class="track none">${btn('goalForm', `<svg width="56" height="56" viewBox="0 0 56 56" fill="none" aria-hidden="true"><circle cx="28" cy="28" r="18" class="ring"/><path d="M28 21v14M21 28h14" class="add"/></svg><span class="stopname soft">Add one</span>`, 'stop', `data-area="${esc(area)}" aria-label="Add a goal to ${esc(area)}"`)}</div>`}</section>`;
   }).join('');
+  const wheel = S.goals === 'wheel';
   return `<main class="scroll" id="scroll"><header class="top"><div><p class="mono">${c.beforeLine(t) ? `Starts in ${wait} ${wait === 1 ? 'day' : 'days'}` : `${live.filter(c.isDone).length} of ${live.length} done`}</p><h1>${c.quarter(t).slice(0, 4)} goals</h1></div>${btn('goalForm', icon('plus'), 'round', 'aria-label="Add a goal"')}</header>
-    <p class="key"><i></i>${focus ? "Filled stops are what you're focusing on now" : `Tap a stop to focus on it. Pick up to ${c.FOCUS_MAX}`}</p>
+    ${seg('goalsView', [['map', 'Map'], ['wheel', 'Wheel']], S.goals)}
+    ${wheel ? wheelPage() : `<p class="key"><i></i>${focus ? "Filled stops are what you're focusing on now" : `Tap a stop to focus on it. Pick up to ${c.FOCUS_MAX}`}</p>
     <div class="map" id="map">${areas}</div>
-    ${pruned.length ? `<section><h2 class="part">Pruned</h2>${pruned.map((g) => btn('goalSheet', `<span class="grow soft">${esc(g.title)}</span><span class="mono">${c.shortDay(g.pruned.d)}</span>`, 'pruned', `data-id="${g.id}"`)).join('')}</section>` : ''}</main>`;
+    ${pruned.length ? `<section><h2 class="part">Pruned</h2>${pruned.map((g) => btn('goalSheet', `<span class="grow soft">${esc(g.title)}</span><span class="mono">${c.shortDay(g.pruned.d)}</span>`, 'pruned', `data-id="${g.id}"`)).join('')}</section>` : ''}`}</main>`;
+}
+
+// ---- Goals: the wheel. Five short tracks for each part of life, lit from the middle out. ----
+const RINGS = [42, 58, 74, 90, 106], WEDGE = 360 / c.AREAS.length;
+const polar = (r, deg, x, y) => { const a = deg * Math.PI / 180; return `${(x + r * Math.sin(a)).toFixed(2)} ${(y - r * Math.cos(a)).toFixed(2)}`; };
+const curve = (r, i, gap) => { const pad = gap / r * 180 / Math.PI; return `M${polar(r, i * WEDGE - WEDGE / 2 + pad, 186, 158)}A${r} ${r} 0 0 1 ${polar(r, i * WEDGE + WEDGE / 2 - pad, 186, 158)}`; };
+// score: null leaves a gap (skipped), 0 shows empty tracks (not answered yet)
+const tracks = (score, low = []) => c.AREAS.map((a, i) => (score(a) == null ? '' : RINGS.map((r, k) => `<path d="${curve(r, i, 8.5)}" stroke="${k >= score(a) ? '#33261A' : low.includes(a) ? '#E8603C' : '#F59A2E'}"/>`).join(''))).join('');
+// Parts that share the lowest score are marked, unless that is every part there is.
+const marked = (k) => { const low = c.lowest(k); return low.length > 1 && low.length === Object.keys(k.s).length ? [] : low; };
+const step = (n) => (n > 0 ? `, up ${n}` : n < 0 ? `, down ${-n}` : '');
+function wheelSvg(k, last, lastName) {
+  const move = (a) => (k ? c.moved(k, last, a) : 0), any = c.AREAS.some(move);
+  const labels = c.AREAS.map((a, i) => {
+    const [x, y] = polar(121, i * WEDGE, 186, 158).split(' ').map(Number), side = Math.round(x) - 186, top = side ? y - 2 : y < 158 ? y - 19 : y + 14, n = move(a);
+    const put = (dy, cls, text) => `<text x="${x}" y="${top + dy}" text-anchor="${side ? (side > 0 ? 'start' : 'end') : 'middle'}" class="${cls}">${text}</text>`;
+    return put(k ? 0 : 6, 'name', esc(a)) + (k ? put(17, n > 0 ? 'up' : n < 0 ? 'down' : '', k.s[a] ? `${k.s[a]} of 5${step(n)}` : 'Skipped') : '');
+  }).join('');
+  const was = any ? `<g stroke="#F5E8CF" stroke-width="3"><path d="M2 12H22"/>${c.AREAS.map((a, i) => (move(a) ? `<path d="${curve(RINGS[last.s[a] - 1] + 8, i, 5)}"/>` : '')).join('')}</g><text x="30" y="17">${lastName}</text>` : '';
+  const say = k ? [...c.AREAS.map((a) => `${a} ${k.s[a] ? `${k.s[a]} of 5${step(move(a))}` : 'skipped'}`), `joy ${k.joy ? `${k.joy} of 5` : 'skipped'}`].join('. ') : 'An empty wheel';
+  return `<svg class="wheel" viewBox="0 0 372 320" role="img" aria-label="${esc(say)}"><g stroke-width="11">${tracks((a) => (k ? k.s[a] : 0), k ? marked(k) : [])}</g>${was}${labels}<text x="186" y="${k ? 153 : 163}" text-anchor="middle">Joy</text>${k ? `<text x="186" y="174" text-anchor="middle" class="${k.joy ? 'joy' : ''}">${k.joy || 'Skipped'}</text>` : ''}</svg>`;
+}
+const mini = (k) => `<svg width="60" height="60" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28" fill="#241A11"/>${c.AREAS.map((a, i) => { const r = 3 + k.s[a] * 5; return k.s[a] ? `<path d="M30 30L${polar(r, (i - 0.5) * WEDGE, 30, 30)}A${r} ${r} 0 0 1 ${polar(r, (i + 0.5) * WEDGE, 30, 30)}Z" fill="${marked(k).includes(a) ? '#E8603C' : '#F59A2E'}" stroke="#17100A" stroke-width="1.5"/>` : ''; }).join('')}</svg>`;
+const and = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]);
+function checkSay(k, last, lastName) {
+  const low = c.lowest(k), n = Object.keys(k.s).length, moves = c.AREAS.filter((a) => c.moved(k, last, a)), up = moves.filter((a) => c.moved(k, last, a) > 0).length;
+  const first = !n ? 'You skipped every part this time, so only joy has a score.' : !low.length ? `${n < c.AREAS.length ? 'Everything you scored' : 'Everything'} is right where you want it.`
+    : low.length === n && n > 1 ? `Everything you scored is level, at ${k.s[low[0]]} of 5.` : low.length > 1 ? `${and(low)} are level, and furthest from where you want them.` : `${low[0]} is furthest from where you want it.`;
+  const then = !last ? '' : !moves.length ? ` Nothing moved since ${lastName}.` : moves.length > 2 ? ` ${[up && `${up} went up`, moves.length - up && `${moves.length - up} went down`].filter(Boolean).join(' and ')} since ${lastName}.`
+    : ` ${moves.map((a) => `${a} went ${c.moved(k, last, a) > 0 ? 'up' : 'down'} ${Math.abs(c.moved(k, last, a))}`).join(', ')}.`;
+  return first + then;
+}
+function wheelPage() {
+  const months = c.checkMonths(db), now = c.monthOf(t), draft = readCheck();
+  const start = btn('startCheck', draft ? 'Carry on with your check-in' : months.length ? `Start the ${c.monthName(now)} check-in` : 'Start my first check-in', 'main');
+  if (!months.length) return `${wheelSvg()}<p class="wsay">Seven quick questions about how life is going, one tap each. Your answers fill in the wheel.</p>${start}`;
+  const m = db.checks[S.look] ? S.look : months.at(-1), k = db.checks[m], before = c.checkBefore(db, m), last = db.checks[before], latest = m === months.at(-1);
+  const low = c.lowest(k), busy = db.goals.filter((g) => marked(k).includes(g.area) && inFocus(g)), name = c.monthName(m, c.yearOf(m) === c.yearOf(t) ? undefined : { month: 'long', year: 'numeric' });
+  const pick = !low.length ? '' : btn('pickSheet', busy.length ? 'Pick something else' : low.length > 1 ? 'Pick one thing to work on' : `Pick one thing for ${esc(low[0])}`, busy.length ? 'plain' : 'main');
+  return `${wheelSvg(k, last, before && c.monthName(before))}<h2>${name} check-in</h2><p class="wsay">${esc(checkSay(k, last, before && c.monthName(before)))}${latest && busy.length ? ` You're focusing on ${esc(and(busy.map((g) => g.title)))}.` : ''}</p>
+    ${k.note ? `<p class="wnote">${esc(k.note)}</p>` : ''}
+    ${!latest ? '' : m === now && !draft ? pick : start}
+    <div class="months-row">${months.map((x) => btn('look', `${mini(db.checks[x])}<span>${c.monthName(x, { month: 'short' }).slice(0, 3)}${c.yearOf(x) === c.yearOf(t) ? '' : ` ${c.yearOf(x)}`}</span>`, '', `data-m="${x}" aria-pressed="${x === m}" aria-label="${c.monthName(x, { month: 'long', year: 'numeric' })}"`)).join('')}${months.length > 1 && months.length < 4 ? '<p class="soft small">Tap a month to look back</p>' : ''}</div>
+    ${m === now && !draft ? btn('redoSheet', `Do ${c.monthName(now)} again`, 'link') : ''}`;
 }
 function drawMap() {
   const map = $('#map');
@@ -184,7 +232,7 @@ function projectsScreen() {
 const TABS = [['line', 'Timeline'], ['goals', 'Goals'], ['projects', 'Projects']];
 function render() {
   if (broken) return;
-  const base = $('#base'), key = S.locked ? 'lock' : db.welcomed ? S.tab + S.view : 'hello', same = base.dataset.key === key, top = $('#scroll')?.scrollTop ?? 0;
+  const base = $('#base'), key = S.locked ? 'lock' : db.welcomed ? S.tab + S.view + S.goals : 'hello', same = base.dataset.key === key, top = $('#scroll')?.scrollTop ?? 0;
   base.dataset.key = key;
   if (S.locked) base.innerHTML = `<main class="gate"><span class="seal">${icon('lock', 40)}</span><h1>LifeHub is locked</h1>${btn('unlock', 'Unlock', 'main')}${db.entries[t] ? '' : btn('write', 'Just write tonight', 'plain', `data-d="${t}"`)}</main>`;
   else if (!db.welcomed) base.innerHTML = `<main class="gate start"><svg viewBox="0 0 390 300" aria-hidden="true"><g fill="none" stroke-width="30"><path d="M-40 280C190 280 160 60 430 60" stroke="#F59A2E"/><path d="M-40 310C190 310 160 90 430 90" stroke="#B9471F"/><path d="M-40 340C190 340 160 120 430 120" stroke="#7A2F17"/></g></svg><h1>One line for your whole year</h1><p>Your journal, goals and projects, kept on this phone only.</p>${btn('begin', 'Start my line', 'main')}${btn('restore', 'I have a LifeHub file', 'plain')}</main>`;
@@ -193,6 +241,7 @@ function render() {
   if (same && $('#scroll')) $('#scroll').scrollTop = top;
   drawLine();
   drawMap();
+  $('.months-row [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   photos();
   renderOver();
 }
@@ -202,7 +251,7 @@ function drawLine() {
   const box = $('#line');
   if (!box) return;
   $('svg.trace', box)?.remove();
-  const X = 30, nodes = [...box.querySelectorAll('[data-node]')].map((el) => ({ el, kind: el.dataset.node, goal: el.dataset.goal, i: Number(el.dataset.i), y: el.offsetTop + (el.dataset.node === 'drift' ? 22 : 11) }));
+  const X = 30, nodes = [...box.querySelectorAll('[data-node]')].map((el) => ({ el, kind: el.dataset.node, goal: el.dataset.goal, i: Number(el.dataset.i), y: el.offsetTop + (['drift', 'check'].includes(el.dataset.node) ? 22 : 11) }));
   const H = box.offsetHeight, wave = (x, a, b, k) => { const m = (b - a) / 2, s = k % 2 ? 7 : -7; return `C${x + s} ${a + m * 0.7} ${x + s} ${b - m * 0.7} ${x} ${b}`; };
   const lane = {}, out = [], dots = [];
   const main = nodes.filter((n) => n.kind !== 'drift' && n.kind !== 'pruned' && n.kind !== 'plan');
@@ -231,6 +280,7 @@ function drawLine() {
   const dia = (y, f) => `<path d="m${X} ${y - 9} 9 9-9 9-9-9z" fill="${f}"/>`;
   for (const n of nodes) {
     if (n.kind === 'today') dots.push(`<circle cx="${X}" cy="${n.y}" r="10" fill="${db.entries[t] ? '#F59A2E' : '#17100A'}" stroke="#F59A2E" stroke-width="4"/>`);
+    else if (n.kind === 'check') dots.push(`<circle cx="${X}" cy="${n.y}" r="12" fill="#F5E8CF"/><path d="M${X} ${n.y - 10}v20M${X - 8.7} ${n.y - 5}l17.4 10M${X - 8.7} ${n.y + 5}l17.4-10" stroke-width="2"/>`);
     else if (n.kind === 'late') dots.push(`<circle cx="${X}" cy="${n.y}" r="7" fill="#17100A" stroke="#E8603C" stroke-width="3"/>`);
     else if (n.kind === 'release') dots.push(`<path d="m${X} ${n.y - 11} 10 5.5v11l-10 5.5-10-5.5v-11z" fill="#F59A2E"/>`);
     else if (n.kind === 'log' || n.kind === 'done') dots.push(dia(n.y, '#7CC4B0'));
@@ -284,6 +334,17 @@ const sheetBody = {
       <div class="two">${btn('goalForm', 'Edit', 'plain', `data-id="${id}"`)}${g.pruned || done ? btn('sheet', 'Delete', 'plain', 'data-k="sure" data-v="1"') : btn('pruneSheet', 'Prune', 'plain', `data-id="${id}"`)}</div>
       ${g.logs.length ? `<div class="logs">${g.logs.map((l, i) => ({ ...l, i })).reverse().slice(0, 30).map((l) => `<div class="log"><span class="mono">${c.fmt(l.d, { day: 'numeric', month: 'short' })}</span><span class="grow">${esc(l.n) || 'Did something for it'}</span>${btn('unlog', icon('x', 16), 'mini', `data-id="${id}" data-i="${l.i}" aria-label="Remove this log"`)}</div>`).join('')}</div>` : ''}`;
   },
+  redo: () => `<h2>Do ${c.monthName(c.monthOf(t))} again?</h2><p>You already did a check-in this month. When you save the new one, it replaces those answers.</p>${btn('redo', 'Do it again', 'main')}${btn('close', 'Keep what I have', 'plain')}`,
+  // One low part of life to one goal in focus: which part (if level), which goal, a new goal, or which one to swap out.
+  pick({ step: at, areas, area, g, out, f }) {
+    const radio = (act, id, title, say, now) => btn(act, `<i></i><span class="grow"><b>${esc(title)}</b>${say ? `<span>${esc(say)}</span>` : ''}</span>`, 'pickrow', `data-v="${esc(id)}" aria-pressed="${id === now}"`);
+    if (at === 'area') return `<h2>Which one first?</h2><p>These are level, so it's up to you.</p>${areas.map((a) => btn('pickArea', esc(a), 'plain', `data-v="${esc(a)}"`)).join('')}${btn('close', 'Leave it for now', 'plaintext center')}`;
+    if (at === 'new') return `<h2>What's one thing you want for ${esc(area)}?</h2><label class="field">Your goal<input data-f="title" value="${esc(f.title)}" maxlength="120" autocomplete="off"></label>${f.err ? `<p class="hot" role="alert">${esc(f.err)}</p>` : ''}<p class="soft small">It joins ${esc(area)} on your map. You'll get a warning if it's quiet for 2 weeks, and you can change that there.</p>${btn('pickGo', 'Add and focus on it', 'main')}${btn('close', 'Leave it for now', 'plaintext center')}`;
+    if (at === 'swap') return `<h2>You already have ${c.FOCUS_MAX} in focus. Swap which one?</h2><p>It stays on your map, just not in focus.</p>${db.goals.filter(inFocus).map((x) => radio('pickOut', x.id, x.title, x.area, out)).join('')}${btn('pickGo', 'Swap them', 'main', out ? '' : 'disabled')}${btn('close', 'Leave it for now', 'plaintext center')}`;
+    return `<h2>What would move ${esc(area)} up by one?</h2><p>Pick one. It becomes a filled stop on your map until ${c.fmt(c.quarterEnd(c.quarter(t)), { day: 'numeric', month: 'long' })}.</p>
+      ${openGoals(area).map((x) => radio('pickGoal', x.id, x.title, inFocus(x) ? 'Already in focus' : status(x) || 'Not started', g)).join('')}${radio('pickGoal', 'new', 'Add something new', `It joins ${area} on your map`, g)}
+      ${btn('pickGo', g === 'new' ? 'Next' : 'Focus on this', 'main', g ? '' : 'disabled')}${btn('close', 'Leave it for now', 'plaintext center')}`;
+  },
   goalForm({ f }) {
     const areas = [...new Set([...c.AREAS, ...db.goals.map((g) => g.area).filter(Boolean)])], now = Number(f.rhythm);
     const rhythms = c.RHYTHMS.some(([, n]) => n === now) ? c.RHYTHMS : [...c.RHYTHMS, [`${now} days`, now, '']];
@@ -312,17 +373,33 @@ const sheetBody = {
       ${btn('toggleLock', `<span class="grow">Lock with fingerprint<span class="soft">Writing tonight still works without it</span></span><i class="switch ${s.lock ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${s.lock}"`)}
       <p class="label">I talk in</p><div class="chips">${[['en-US', 'English'], ['ms-MY', 'Malay']].map(([v, l]) => btn('lang', l, 'chip', `data-v="${v}" aria-pressed="${s.lang === v}"`)).join('')}</div>
       <label class="field">Gemini key for a better tidy-up (optional)<input id="key" type="password" value="${esc(phone.aiKey())}" autocomplete="off" spellcheck="false"></label>
-      <p class="soft small">Without a key, tidying happens on this phone. With one, tonight's words are sent to Google, and on its free plan Google may use them to improve its products.</p>
+      <p class="soft small">Without a key, tidying happens on this phone. With one, what you say in the journal and check-ins is sent to Google, and on its free plan Google may use them to improve its products.</p>
       <h2 class="part">Backup</h2><p class="${S.backupErr ? 'hot' : 'soft'}">${S.backupErr ? `The last backup failed: ${esc(S.backupErr)}` : phone.isNative() ? `Saved to Documents/LifeHub on this phone after every change${at ? `. Last one ${ago(at)}` : ''}. Send a copy to Google Drive now and then, in case you lose the phone.` : 'Download a copy now and then.'}</p>
       ${btn('share', 'Send a backup', 'main')}${btn('restore', 'Restore from a file', 'plain')}<p class="soft small">To restore, pick the .json file and the photos together. Nothing already here is removed. Backup files aren't locked, so keep them somewhere private.</p>`;
   },
 };
 
+// The check-in uses the same screen, voice and drafts as the journal.
+function checkHtml(j) {
+  const x = btn('closeJournal', icon('x', 20), 'round', 'aria-label="Close check-in"'), draw = `<svg class="wheel small" viewBox="70 42 232 232" aria-hidden="true"><g stroke-width="11">${tracks((a) => { const i = c.AREAS.indexOf(a); return i < j.q && !j.s[i] ? null : j.s[i]; })}</g>${j.s.at(-1) ? `<text x="186" y="165" text-anchor="middle" class="joy">${j.s.at(-1)}</text>` : ''}</svg>`;
+  const head = `<div class="between jhead">${j.q ? btn('checkBack', 'Back', 'plaintext') : '<span></span>'}<span class="mono">${j.step === 'ask' ? `${j.q + 1} of ${c.QUESTIONS.length}` : `${c.monthName(j.check)} check-in`}</span>${x}</div>`;
+  if (j.step === 'ask') {
+    const { q, hint, area } = c.QUESTIONS[j.q], had = j.s[j.q], words = area === 'Joy' ? c.JOY_WORDS : c.CHECK_WORDS;
+    return `${head}${draw}<div class="asking"><h1>${esc(q)}</h1><p class="soft">${esc(hint)}</p></div><div class="answers">${[5, 4, 3, 2, 1].map((n) => btn('answer', `<span>${words[n - 1]}</span><span class="mono">${n}</span>`, '', `data-v="${n}" aria-pressed="${had === n}"`)).join('')}</div>
+      <div class="${had ? 'two' : ''}">${btn('answer', 'Skip this one', 'plaintext center', 'data-v="0"')}${had ? btn('answer', 'Next', 'plain', `data-v="${had}"`) : ''}</div>`;
+  }
+  const spoke = j.raw && j.tidy && j.raw !== j.tidy, none = !j.s.some(Boolean);
+  return `${head}<h1>What's behind it?</h1><p class="soft">Talk for a few seconds if you like, or leave this empty.</p>${draw}${j.note ? `<p class="soft" role="status">${esc(j.note)}</p>` : ''}${spoke ? seg('version', [['tidy', 'Tidied'], ['raw', 'What I said']], j.mode) : ''}
+    <div class="paper"><textarea id="text" aria-label="What's behind it" placeholder="Tap the mic, or type here" maxlength="5000">${esc(j.text)}</textarea>${btn('keepTalking', icon('mic', 22), 'round', 'aria-label="Talk"')}</div>
+    ${none ? '<p class="soft">You skipped everything, so there is nothing to save yet. Go back and answer at least one.</p>' : ''}${btn('saveCheck', 'Save check-in', 'main tall', none ? 'disabled' : '')}`;
+}
 function journalHtml() {
-  const j = S.j, before = c.beforeLine(j.d);
-  const head = `<div class="between jhead">${btn('closeJournal', 'Cancel', 'plaintext')}<span class="mono">${j.d === t ? '' : `${c.shortDay(j.d)}, `}${before ? 'Warm-up' : `day ${c.dayNo(j.d)}`}</span></div>`;
+  const j = S.j;
+  if (j.check && j.step !== 'talk') return checkHtml(j);
+  const before = !j.check && c.beforeLine(j.d);
+  const head = `<div class="between jhead">${btn('closeJournal', 'Cancel', 'plaintext')}<span class="mono">${j.check ? `${c.monthName(j.check)} check-in` : `${j.d === t ? '' : `${c.shortDay(j.d)}, `}${before ? 'Warm-up' : `day ${c.dayNo(j.d)}`}`}</span></div>`;
   if (j.quit) return `${head}<h1>Leave this entry?</h1><p>Your words are kept as a draft. If you don't come back to it, it's saved for this day as it is.</p><div class="push"></div>${btn('keepWriting', 'Keep writing', 'main')}${btn('leaveJournal', 'Leave', 'plain')}`;
-  if (j.step === 'talk') return `${head}<h1>${esc(c.promptFor(j.d))}</h1><p class="heard" id="heard" aria-live="polite">${esc(j.heard) || '<span class="soft">Listening. Just start talking</span>'}</p>
+  if (j.step === 'talk') return `${head}<h1>${j.check ? "What's behind it?" : esc(c.promptFor(j.d))}</h1><p class="heard" id="heard" aria-live="polite">${esc(j.heard) || '<span class="soft">Listening. Just start talking</span>'}</p>
     <div class="wave" id="wave" aria-hidden="true">${'<i></i>'.repeat(25)}</div><p class="mono clock" id="clock">0:00</p>${btn('doneTalking', j.busy ? 'Tidying up' : 'Done talking', 'main tall', j.busy ? 'disabled' : '')}${btn('typeInstead', 'Type instead', 'plaintext center', j.busy ? 'disabled' : '')}`;
   const spoke = j.raw && j.tidy && j.raw !== j.tidy, empty = !j.text.trim();
   return `${head}<h1>${spoke ? 'Tidied, still your words' : j.edit ? 'Edit this day' : esc(c.promptFor(j.d))}</h1>${j.note ? `<p class="soft" role="status">${esc(j.note)}</p>` : ''}
@@ -335,10 +412,10 @@ function journalHtml() {
 let overKey = '';
 let backTo;
 function renderOver() {
-  const over = $('#over'), key = S.j ? `j${S.j.step}${!!S.j.quit}` : S.sheet && !S.locked ? S.sheet.kind + (S.sheet.id ?? S.sheet.d ?? '') + (S.sheet.sure ?? '') : '';
+  const over = $('#over'), key = S.j ? `j${S.j.step}${!!S.j.quit}${S.j.q ?? ''}` : S.sheet && !S.locked ? S.sheet.kind + (S.sheet.step ?? '') + (S.sheet.id ?? S.sheet.d ?? '') + (S.sheet.sure ?? '') : '';
   const fresh = key !== overKey, top = $('.sheet', over)?.scrollTop ?? 0;
   if (!overKey && key) backTo = document.activeElement?.dataset?.act;
-  over.innerHTML = S.j ? `<div class="journal ${fresh ? 'rise' : ''}" role="dialog" aria-modal="true" aria-label="Journal" tabindex="-1">${journalHtml()}</div>`
+  over.innerHTML = S.j ? `<div class="journal ${S.j.check ? 'checkin' : ''} ${fresh && !S.j.q ? 'rise' : ''}" role="dialog" aria-modal="true" aria-label="${S.j.check ? 'Check-in' : 'Journal'}" tabindex="-1">${journalHtml()}</div>`
     : key ? `<button class="scrim" data-act="close" aria-label="Close"></button><div class="sheet ${fresh ? 'rise' : ''}" role="dialog" aria-modal="true" tabindex="-1"><span class="grab"></span>${sheetBody[S.sheet.kind](S.sheet)}</div>` : '';
   $('#base').inert = !!key;
   if (fresh && key) $('[role=dialog]', over).focus({ preventScroll: true });
@@ -350,8 +427,43 @@ function renderOver() {
 const show = (kind, o = {}) => { S.sheet = { kind, ...o }; renderOver(); };
 
 // ---- Journal: talk, tidy, save. A draft is kept at every step so nothing said is ever lost. ----
-const keepDraft = () => S.j && !S.j.edit && localStorage.setItem('lh.draft', JSON.stringify({ d: S.j.d, text: S.j.text, raw: S.j.raw }));
+const keepDraft = () => S.j?.check ? keepCheck(S.j, S.j.text) : S.j && !S.j.edit && localStorage.setItem('lh.draft', JSON.stringify({ d: S.j.d, text: S.j.text, raw: S.j.raw }));
 const readDraft = () => { try { return JSON.parse(localStorage.getItem('lh.draft')); } catch { return null; } };
+// A half-done check-in waits here until its month ends, apart from the journal's draft.
+const keepCheck = (j, text) => localStorage.setItem('lh.check', JSON.stringify({ m: j.check, q: j.q, s: j.s, text }));
+function readCheck() {
+  try {
+    const k = JSON.parse(localStorage.getItem('lh.check'));
+    return k.m === c.monthOf(t) && Array.isArray(k.s) && k.s.length === c.QUESTIONS.length && k.q >= 0 && k.q <= k.s.length ? k : null;
+  } catch { return null; }
+}
+function openCheck() {
+  t = c.today();
+  const k = readCheck();
+  S.sheet = null;
+  S.j = { check: c.monthOf(t), d: t, q: k?.q ?? 0, s: k?.s ?? c.QUESTIONS.map(() => 0), text: k?.text ?? '', raw: '', tidy: '', mode: 'tidy', heard: '' };
+  S.j.step = S.j.q < c.QUESTIONS.length ? 'ask' : 'edit';
+  renderOver();
+}
+async function saveCheck() {
+  const j = S.j, before = structuredClone(db), had = db.checks[j.check];
+  const k = c.cleanCheck({ d: t, s: Object.fromEntries(c.AREAS.map((a, i) => [a, j.s[i]])), joy: j.s.at(-1), note: j.text.trim(), at: Date.now() });
+  if (!k || j.saving) return;
+  j.saving = true;
+  try {
+    db.checks[j.check] = k;
+    await store.save(db); // like the journal: the answers stay on screen until the save has really worked
+  } catch (e) {
+    db = before; j.saving = false; j.note = `Not saved: ${e?.message ?? 'the phone refused'}. Your answers are still here.`;
+    renderOver();
+    return;
+  }
+  localStorage.removeItem('lh.check');
+  S.j = null;
+  Object.assign(S, { tab: 'goals', goals: 'wheel', look: null });
+  await commit(`${c.monthName(j.check)} check-in ${had ? 'replaced' : 'saved'}`, had && (() => { db.checks[j.check] = had; commit('Undone'); }));
+  $('#scroll').scrollTop = 0;
+}
 // An unfinished entry becomes that day's entry instead of being overwritten by the next one.
 function rescueDraft() {
   const { d, text, raw } = readDraft();
@@ -364,6 +476,7 @@ let ticking;
 function openJournal(d) {
   t = c.today();
   if (!c.canWrite(db.entries, d, t)) { if (S.locked) return; if (db.entries[d]) show('entry', { d }); return; }
+  if (S.j?.check && S.j.step === 'talk') { clearInterval(ticking); phone.hush().catch(() => {}); }
   S.sheet = null;
   const draft = readDraft();
   if (draft && draft.d !== d) rescueDraft();
@@ -389,7 +502,8 @@ async function talk() {
       heard: (text) => {
         if (S.j !== j || j.step !== 'talk') return;
         j.heard = text;
-        localStorage.setItem('lh.draft', JSON.stringify({ d: j.d, text: [j.before, text].filter(Boolean).join(' '), raw: [j.rawBefore, text].filter(Boolean).join(' ') }));
+        if (j.check) keepCheck(j, [j.before, text].filter(Boolean).join(' '));
+        else localStorage.setItem('lh.draft', JSON.stringify({ d: j.d, text: [j.before, text].filter(Boolean).join(' '), raw: [j.rawBefore, text].filter(Boolean).join(' ') }));
         if ($('#heard') && text) { $('#heard').textContent = text; $('#heard').scrollTop = 1e6; }
       },
       level: (v) => { level = v; },
@@ -483,6 +597,7 @@ function focusFull(id) {
 const on = {
   tab: ({ v }) => { S.tab = v; render(); $('#scroll').scrollTop = 0; if (v === 'projects') readGithub(); },
   view: ({ v }) => { S.view = v; S.shown = 60; render(); },
+  goalsView: ({ v }) => { S.goals = v; S.look = null; render(); $('#scroll').scrollTop = 0; },
   older: () => { S.shown += 120; render(); },
   settings: () => show('settings'),
   close: () => { S.sheet = null; renderOver(); },
@@ -512,12 +627,55 @@ const on = {
   saveEntry,
   closeJournal: () => {
     const j = S.j;
+    if (j.check) {
+      if (j.step === 'talk') { on.typeInstead(); document.activeElement.blur(); return; } // stops listening and goes back to the note
+      const some = j.s.some(Boolean) || j.text.trim();
+      if (some) keepDraft(); else localStorage.removeItem('lh.check');
+      S.j = null; render();
+      if (some) toast(`Kept until ${c.monthName(j.check)} ends. Carry on from Goals, Wheel`);
+      return;
+    }
     if (j.step === 'talk') { clearInterval(ticking); phone.hush().catch(() => {}); Object.assign(j, { step: 'edit', text: [j.before, j.heard].filter(Boolean).join(' ') }); }
     if (j.text.trim() && !j.edit) { keepDraft(); j.quit = true; } else S.j = null;
     render();
   },
   keepWriting: () => { S.j.quit = false; renderOver(); },
   leaveJournal: () => { S.j = null; render(); },
+  // Check-in and wheel
+  startCheck: openCheck,
+  answer: ({ v }) => {
+    const j = S.j;
+    if (j.going) return;
+    j.going = true;
+    j.s[j.q] = Number(v);
+    renderOver();
+    setTimeout(() => { j.going = false; if (S.j !== j) return; j.q += 1; if (j.q === j.s.length) j.step = 'edit'; keepDraft(); renderOver(); }, 220); // long enough to see what you picked
+  },
+  checkBack: () => { const j = S.j; if (j.going) return; j.q -= 1; j.step = 'ask'; keepDraft(); renderOver(); },
+  saveCheck,
+  look: ({ m }) => { S.look = m; render(); },
+  redoSheet: () => show('redo'),
+  redo: openCheck,
+  pickSheet: () => { const areas = c.lowest(db.checks[c.checkMonths(db).at(-1)]); show('pick', { areas, step: 'area', f: { title: '' } }); if (areas.length === 1) on.pickArea({ v: areas[0] }); },
+  pickArea: ({ v }) => { const open = openGoals(v); Object.assign(S.sheet, { area: v, step: open.length ? 'goal' : 'new', g: open.length ? open.find((g) => !inFocus(g))?.id : 'new' }); renderOver(); },
+  pickGoal: ({ v }) => { S.sheet.g = v; renderOver(); },
+  pickOut: ({ v }) => { S.sheet.out = v; renderOver(); },
+  pickGo: () => {
+    const p = S.sheet, title = p.f.title.trim();
+    if (p.g === 'new' && p.step === 'goal') { p.step = 'new'; renderOver(); return; }
+    if (p.g === 'new' && !title) { p.f.err = 'Give the goal a name first'; renderOver(); return; }
+    const old = goal(p.g), already = old && inFocus(old);
+    if (!already && !p.out && db.goals.filter(inFocus).length >= c.FOCUS_MAX) { p.step = 'swap'; renderOver(); return; }
+    const id = old?.id ?? c.uid(), quest = c.quarter(t);
+    S.sheet = null;
+    Object.assign(S, { tab: 'goals', goals: 'map' });
+    const seen = () => $(`.stop[data-id="${id}"]`)?.scrollIntoView({ block: 'center' });
+    if (already) { render(); seen(); toast(`${old.title} is already in focus`); return; }
+    change(`Focusing on ${old?.title ?? title}`, () => {
+      if (p.out) goal(p.out).quest = null;
+      if (old) goal(id).quest = quest; else db.goals.push(c.cleanGoal({ id, title, area: p.area, rank: openGoals(p.area).length ? 0 : 1, rhythm: 14, start: t, logs: [], quest }));
+    }).then(seen);
+  },
   // Goals
   goalSheet: ({ id }) => show('goal', { id }),
   driftSheet: ({ id }) => show('drift', { id }),
@@ -597,7 +755,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => {
   const { id, value } = e.target, f = e.target.dataset.f;
   if (f) { form()[f] = value; }
-  if (id === 'text') { S.j.text = value; keepDraft(); $('[data-act=saveEntry]').disabled = !value.trim(); }
+  if (id === 'text') { S.j.text = value; keepDraft(); if (!S.j.check) $('[data-act=saveEntry]').disabled = !value.trim(); }
   if (id === 'q') { S.q = value; $('#found').innerHTML = foundHtml(); photos(); }
 });
 document.addEventListener('change', async (e) => {
@@ -625,6 +783,7 @@ async function restore(files) {
 }
 
 function back() {
+  if (S.j?.check && S.j.step !== 'talk' && S.j.q) { on.checkBack(); return true; }
   if (S.j) { if (S.j.quit) on.keepWriting(); else on.closeJournal(); return true; }
   if (S.sheet) { on.close(); return true; }
   if (!S.locked && S.tab !== 'line') { on.tab({ v: 'line' }); return true; }
@@ -640,7 +799,7 @@ document.addEventListener('visibilitychange', () => {
   if (!db || broken) return;
   if (document.hidden) { left = Date.now(); return; }
   t = c.today();
-  if (db.settings.lock && left && Date.now() - left > 60000 && !S.locked) { S.locked = true; S.sheet = null; if (S.j?.edit) S.j = null; render(); if (!S.j) unlock(); return; }
+  if (db.settings.lock && left && Date.now() - left > 60000 && !S.locked) { S.locked = true; S.sheet = null; if (S.j?.check) { if (S.j.step === 'talk') on.closeJournal(); S.j = null; } if (S.j?.edit) S.j = null; render(); if (!S.j) unlock(); return; }
   if (!S.j && !S.sheet) render();
   phone.schedule(db).catch(() => {});
   readGithub();
