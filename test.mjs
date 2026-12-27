@@ -113,4 +113,49 @@ const { checks: _, ...older } = JSON.parse(c.exportFile(life));
 assert.deepEqual(c.merge(life, older).checks, life.checks, 'a backup from before check-ins leaves them alone');
 assert.deepEqual(c.merge(c.EMPTY(), { app: 'LifeHub', entries: {}, checks: { '2027-13': check([1]), nope: check([1]), '2027-01': { s: { Career: 99, Health: '3', Evil: 2 } }, '2027-02': null } }).checks, {});
 
+// People: how often, who to suggest, and for how long
+{
+  const T = '2026-12-27', d = c.EMPTY(), add = (id, o = {}) => d.people.push(c.cleanPerson({ id, name: id.toUpperCase(), ...o })), met = (day, ...who) => d.meets.push(c.cleanMeet({ d: day, who }));
+  add('ana'); add('ben'); add('cat', { far: true, place: 'Elsewhere' }); add('dee', { nudge: false }); add('eve');
+  met('2026-07-23', 'ana'); met('2026-09-20', 'ana'); met('2026-10-25', 'ana'); met('2026-10-30', 'ben'); met('2026-01-01', 'cat'); met('2026-01-01', 'dee');
+  assert.deepEqual([c.seen(d, 'ana', T).gap, c.seen(d, 'ana', T).since], [47, 63]);
+  assert.equal(c.seen(d, 'ben', T).gap, null, 'one meetup is not a pattern');
+  assert.deepEqual(c.overdue(d, T).map((p) => p.id), ['ana', 'eve'], 'far away, switched off and recently met are left alone');
+  d.nudge = c.nextNudge(d, T);
+  assert.equal(c.nudged(d, T).id, 'ana');
+  assert.equal(c.nextNudge(d, '2026-12-29'), d.nudge);
+  assert.equal(c.nudged(d, '2026-12-29').id, 'ana');
+  assert.equal(c.nudged(d, '2026-12-30'), null, 'gone after three days');
+  assert.equal(c.nextNudge(d, '2027-01-02'), d.nudge, 'nobody else until the week is up');
+  assert.notEqual(c.nextNudge(d, '2027-01-03'), d.nudge);
+  const no = structuredClone(d); no.nudge.off = true; no.people[0].quiet = c.addDays(T, 30);
+  assert.equal(c.nudged(no, T), null);
+  assert.equal(c.nextNudge(no, '2027-01-03').who, 'eve', 'not now leaves that friend alone');
+  assert.ok(!c.overdue(no, '2027-01-25').some((p) => p.id === 'ana') && c.overdue(no, '2027-01-26').some((p) => p.id === 'ana'));
+  const did = structuredClone(d); did.meets.push(c.cleanMeet({ d: T, who: ['ana'] }));
+  assert.equal(c.nudged(did, T), null, 'meeting them answers it');
+  assert.ok(c.timeline(d, T).some((r) => r.kind === 'nudge') && c.timeline(d, T).some((r) => r.kind === 'meet'));
+
+  // Nobody overlaps, however many there are, and the same data draws the same picture
+  for (const n of [1, 5, 9, 14]) {
+    const many = c.EMPTY(); for (let i = 0; i < n; i += 1) { many.people.push(c.cleanPerson({ id: `p${i}`, name: `P${i}` })); if (i % 4) many.meets.push(c.cleanMeet({ d: c.addDays(T, -i * 9), who: [`p${i}`] })); }
+    const o = c.orbit(many, T);
+    assert.deepEqual(o, c.orbit(many, T));
+    o.forEach((a, i) => { assert.ok(a.x > 30 && a.x < 342 && a.y > 20 && a.y < 400); o.slice(i + 1).forEach((b) => assert.ok(Math.abs(a.x - b.x) >= 60 || Math.abs(a.y - b.y) >= 66, `${n} friends: ${a.p.id} and ${b.p.id} overlap`)); });
+  }
+
+  // Backups carry it all; a starter file joins by name and never doubles up
+  d.blessings.push(c.cleanBless({ id: 'x', y: 2026, text: 'Made-up good thing', at: 5 })); d.people[0].photo = 'p-1';
+  const back = c.merge(c.EMPTY(), JSON.parse(c.exportFile(d)));
+  assert.deepEqual([back.people, back.meets, back.blessings], [d.people, d.meets, d.blessings]);
+  assert.deepEqual(c.photoIds(back), ['p-1']);
+  const twice = c.merge(back, { app: 'LifeHub', entries: {}, people: [{ id: 'zz', name: 'ana' }, { name: '' }, null], meets: [{ d: '2026-10-25', who: ['zz'] }, { d: '2026-12-01', who: ['zz'] }, { d: 'x', who: ['zz'] }, { d: '2026-12-02', who: ['ghost'] }], blessings: [{ y: 2026, text: 'Made-up good thing' }, { y: 'x', text: 'no' }] });
+  assert.deepEqual([twice.people.length, twice.meets.length, twice.blessings.length], [5, 7, 1]);
+  const { people: _p, meets: _m, blessings: _b, ...before } = JSON.parse(c.exportFile(d));
+  assert.deepEqual(c.merge(d, before).people, d.people, 'an older backup leaves people alone');
+  assert.equal(c.treeOf(d).length, 1);
+  assert.equal(c.gladLine('Work was long. We laughed so much at dinner. Slept.'), 'We laughed so much at dinner');
+  assert.equal(c.gladLine('Work was long. Slept late again.'), '');
+}
+
 console.log('All tests passed');

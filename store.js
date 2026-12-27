@@ -1,5 +1,5 @@
 // Everything lives on this phone: text and photos in IndexedDB, plus a copy in Documents/LifeHub after every change.
-import { EMPTY, exportFile } from './core.js';
+import { EMPTY, exportFile, photoIds } from './core.js';
 import { native, isNative } from './phone.js';
 
 const open = new Promise((ok, no) => {
@@ -33,12 +33,18 @@ export async function dropPhoto(id) {
 }
 
 // 1400px is plenty for a phone and the wrap, and keeps a year of photos around 100 MB.
-export async function shrink(file) {
+export async function shrink(file, square) {
   const img = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const k = Math.min(1, 1400 / Math.max(img.width, img.height));
   const c = document.createElement('canvas');
-  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  if (square) { // a face for a circle: the middle of the picture, a little towards the top
+    const side = Math.min(img.width, img.height);
+    c.width = c.height = Math.min(480, side);
+    c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) * 0.3, side, side, 0, 0, c.width, c.height);
+  } else {
+    const k = Math.min(1, 1400 / Math.max(img.width, img.height));
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  }
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('Could not read that picture'))), 'image/jpeg', 0.82));
 }
 
@@ -56,8 +62,8 @@ export async function backup(db) {
   if (!isNative()) return;
   await native('Filesystem').writeFile({ path: FOLDER + backupName(db), data: exportFile(db), directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
   const kept = new Set(JSON.parse(localStorage.getItem('lh.backedUp') ?? '[]'));
-  for (const { photo } of Object.values(db.entries)) {
-    if (!photo || kept.has(photo)) continue;
+  for (const photo of photoIds(db)) {
+    if (kept.has(photo)) continue;
     const blob = await getPhoto(photo);
     if (!blob) continue;
     await native('Filesystem').writeFile({ path: `${FOLDER}photos/${photo}.jpg`, data: await base64(blob), directory: 'DOCUMENTS', recursive: true });
@@ -79,8 +85,8 @@ export async function shareBackup(db) {
   // The share sheet can only read the app's own cache folder, so copy the files there first.
   await fs.rmdir({ path: 'share', directory: 'CACHE', recursive: true }).catch(() => {});
   const files = [(await fs.writeFile({ path: 'share/' + backupName(db), data: exportFile(db), directory: 'CACHE', encoding: 'utf8', recursive: true })).uri];
-  for (const { photo } of Object.values(db.entries)) {
-    const blob = photo && await getPhoto(photo);
+  for (const photo of photoIds(db)) {
+    const blob = await getPhoto(photo);
     if (blob) files.push((await fs.writeFile({ path: `share/${photo}.jpg`, data: await base64(blob), directory: 'CACHE', recursive: true })).uri);
   }
   await native('Share').share({ title: 'LifeHub backup', files });

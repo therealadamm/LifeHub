@@ -6,6 +6,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]));
 const ICON = {
   line: 'M12 3v18M12 14c0-4 6-2 6-7M18 7V4', goals: 'M5 21V4M5 4h13l-3 4.5 3 4.5H5', projects: 'M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4',
+  people: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M20.5 9A9 9 0 1 0 21 12M18.5 7a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3', bless: 'M12 21V5M12 15c0-5-7-4-7-9M12 15c0-5 7-4 7-9M12 18c0 2-3 3-6 3M12 18c0 2 3 3 6 3', prev: 'm15 6-6 6 6 6',
   mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3', check: 'm5 12 5 5 9-10', plus: 'M12 5v14M5 12h14',
   gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0', down: 'm6 9 6 6 6-6', x: 'M6 6l12 12M18 6 6 18', next: 'm9 6 6 6-6 6',
   photo: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01', camera: 'M3 8h4l2-3h6l2 3h4v11H3zM12 16a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6', lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',
@@ -17,7 +18,7 @@ const seg = (act, opts, now) => `<div class="seg">${opts.map(([v, l]) => btn(act
 let db;
 let broken = false; // true when saved data couldn't be read: never write over it
 let t = c.today();
-const S = { tab: 'line', view: 'line', goals: 'map', look: null, shown: 60, open: null, filter: 'All', sheet: null, j: null, locked: false, q: '', gh: { busy: false, err: '' }, backupErr: '' };
+const S = { tab: 'line', view: 'line', goals: 'map', look: null, who: null, year: 0, bless: null, shown: 60, open: null, filter: 'All', sheet: null, j: null, locked: false, q: '', gh: { busy: false, err: '' }, backupErr: '' };
 
 // ---- Saving ----
 let backupTimer;
@@ -68,6 +69,10 @@ function rowHtml(r) {
     case 'today': if (db.entries[t]) return btn('entrySheet', `<span class="grow">${label(c.beforeLine(t) ? 'Tonight, warming up' : 'Tonight')}<span class="clip">${esc(db.entries[t].text)}</span></span>${db.entries[t].photo ? photoTag(db.entries[t].photo, 'thumb', 'Photo from tonight') : ''}`, 'row wide', `data-node="today" data-d="${t}"`);
       return `<div class="row" data-node="today">${label(c.beforeLine(t) ? 'Tonight, warming up' : 'Tonight')}<b>Not written yet</b></div>`;
     case 'check': return `<div class="row" data-node="check"><button class="drift check" data-act="startCheck"><span class="grow">${label(`${c.monthName(c.monthOf(t))} check-in`)}<b>How is life going overall?</b><span class="soft">${readCheck() ? 'You were partway through. Carry on' : '7 taps. Goes away after a week'}</span></span>${icon('next', 20, 2.5)}</button></div>`;
+    case 'nudge': { const s = c.seen(db, r.p.id, t); return `<div class="row" data-node="nudge"><div class="drift nudge"><div class="ask1">${face(r.p, 'ok')}<div class="grow"><b>Meet up with ${esc(r.p.name)}?</b><span class="soft">${s.gap ? `You usually meet every ${every(s.gap)}. It's been ${every(s.since)}` : s.last ? `It's been ${every(s.since)}` : "You haven't logged a meetup yet"}</span></div></div><div class="two">${btn('planMeet', 'Plan it', 'light', `data-id="${r.p.id}"`)}${btn('notNow', 'Not now', 'plain', `data-id="${r.p.id}"`)}</div></div></div>`; }
+    case 'bless': return btn('toBless', `${label(`A good thing from ${r.b.y}`, 'amber')}<span class="clip">${esc(r.b.text)}</span>`, 'row', `data-node="bless" data-id="${r.b.id}"`);
+    case 'meetplan': return btn('friend', `${label(r.p.plan < t ? 'Did you meet?' : 'Planned', 'teal')}<b>Meet ${esc(r.p.name)}</b><span class="soft">${r.p.plan === t ? 'Today' : c.fmt(r.p.plan, { weekday: 'long', day: 'numeric', month: 'long' })}</span>`, 'row', `data-node="plan" data-id="${r.p.id}"`);
+    case 'meet': return btn('meetView', `${day}<b>Met ${esc(c.metNames(db, r.m))}</b>${r.m.what ? `<span class="soft">${esc(r.m.what)}</span>` : ''}`, 'row', `data-node="meet" data-id="${r.m.id}"`);
     case 'drift': return `<div class="row" data-node="drift" data-goal="${r.g.id}"><button class="drift" data-act="driftSheet" data-id="${r.g.id}">${label('Branching off', 'hot')}<b>${esc(r.g.title)}</b><span class="soft">Quiet for ${r.drift.quiet} days. Log it or prune it</span></button></div>`;
     case 'plan': return btn('goalSheet', `${label('Planned', 'teal')}<b>${esc(r.g.title)}</b><span class="soft">${r.g.plan === t ? 'Today' : c.fmt(r.g.plan, { weekday: 'long', day: 'numeric', month: 'long' })}</span>`, 'row', `data-node="plan" data-id="${r.g.id}"`);
     case 'late': return btn('write', `${label('Yesterday, still open')}<b>Write ${c.fmt(r.d, { weekday: 'long' })}, one day late</b>`, 'row', `data-node="late" data-d="${r.d}"`);
@@ -229,14 +234,66 @@ function projectsScreen() {
     }).join('') || `<p class="empty">Nothing is ${S.filter === 'All' ? 'here yet' : S.filter.toLowerCase()} right now</p>`}</main>`;
 }
 
-const TABS = [['line', 'Timeline'], ['goals', 'Goals'], ['projects', 'Projects']];
+// ---- People: me in the middle, friends further out the longer it's been ----
+const initials = (name) => { const w = name.trim().split(/\s+/); return (w.length > 1 ? w[0][0] + w[1][0] : name.trim().slice(0, 2)); };
+const face = (p, cls = '') => `<span class="face ${cls}"><span aria-hidden="true">${esc(initials(p.name))}</span>${p.photo ? photoTag(p.photo, '', '') : ''}</span>`;
+const every = (n) => (n < 14 ? `${n} days` : `${Math.round(n / 7)} weeks`);
+const longDay = (d) => c.fmt(d, { day: 'numeric', month: 'long', ...(c.yearOf(d) === c.yearOf(t) ? {} : { year: 'numeric' }) });
+const agoDay = (n) => (n === 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`);
+function metSay(p) {
+  const s = c.seen(db, p.id, t);
+  if (p.plan && p.plan >= t) return `Planned for ${c.fmt(p.plan, { weekday: 'long', day: 'numeric', month: 'long' })}`;
+  if (!s.last) return `${p.far && p.place ? `${p.place}. ` : ''}No meetup logged yet`;
+  return `${p.far && p.place ? `${p.place}. ` : ''}${longDay(s.last)}, ${agoDay(s.since)}${s.gap ? `. Usually every ${every(s.gap)}` : ''}`;
+}
+const tone = (q) => (!q.last ? 'never' : q.since > (q.gap ?? 60) + 7 ? 'late' : 'ok');
+function peopleScreen() {
+  const W = 372, H = 440, spots = c.orbit(db, t, W, H), far = db.people.filter((p) => p.far), month = db.meets.filter((m) => m.d.slice(0, 7) === t.slice(0, 7)).length;
+  const cur = c.person(db, S.who) ?? c.overdue(db, t)[0] ?? spots[0]?.p ?? far[0];
+  const ring = (k, dash) => `<ellipse cx="186" cy="220" rx="${(W / 2 - 34) * k}" ry="${(H / 2 - 42) * k}" ${dash ? 'stroke-dasharray="2 8" stroke-linecap="round"' : ''}/>`;
+  // Friends I last saw on the same day are joined up.
+  let arcs = '';
+  for (const d of new Set(spots.map((q) => q.last).filter(Boolean))) {
+    const g = spots.filter((q) => q.last === d).sort((a, b) => a.at - b.at);
+    if (g.length < 2) continue;
+    const gaps = g.map((q, i) => (i ? q.at - g[i - 1].at : q.at + 2 * Math.PI - g.at(-1).at)), first = gaps.indexOf(Math.max(...gaps)), row = [...g.slice(first), ...g.slice(0, first)]; // start after the widest gap, so the line never crosses me
+    arcs += row.slice(1).map((q, i) => `<path class="${tone(q)}" d="M${row[i].x} ${row[i].y}Q${186 + ((row[i].x + q.x) / 2 - 186) * 1.35} ${220 + ((row[i].y + q.y) / 2 - 220) * 1.35} ${q.x} ${q.y}"/>`).join('');
+  }
+  const pickAttr = (p) => `data-id="${p.id}" aria-pressed="${p === cur}" aria-label="${esc(`${p.name}. ${metSay(p)}`)}"`;
+  return `<main class="scroll" id="scroll"><header class="top"><div><p class="mono">${month ? `${month} ${month === 1 ? 'meetup' : 'meetups'} in ${c.fmt(t, { month: 'long' })}` : `No meetup yet in ${c.fmt(t, { month: 'long' })}`}</p><h1>People</h1></div>${btn('friendForm', icon('plus'), 'round', 'aria-label="Add a friend"')}</header>
+    ${!db.people.length ? `<p class="empty">Add the friends you want to keep seeing. The longer it's been since you met, the further out they drift.</p>${btn('friendForm', 'Add a friend', 'main')}` : `
+    ${spots.length ? `<div class="orbit"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" fill="none" aria-hidden="true"><g class="rings">${ring(0.51)}${ring(0.66)}${ring(0.81)}${ring(1, true)}</g><g class="arcs">${arcs}</g></svg><span class="me">You</span>
+      ${spots.map((q) => btn('who', `${face(q.p, tone(q))}<span>${esc(q.p.name)}</span>`, 'friend', `style="left:${(q.x / W) * 100}%;top:${(q.y / H) * 100}%" ${pickAttr(q.p)}`)).join('')}</div>
+      <p class="hint">Friends drift out until you meet again</p>` : ''}
+    ${cur ? `<section class="whocard"><h2>${esc(cur.name)}</h2><p class="soft">${esc(metSay(cur))}</p><div class="two">${btn('meetForm', 'We met up', 'main', `data-id="${cur.id}"`)}${btn('friend', 'Details', 'plain', `data-id="${cur.id}"`)}</div></section>` : ''}
+    ${far.length ? `<h2 class="part">Further away</h2><p class="soft small">You won't be asked about meeting them</p><div class="fars">${far.map((p) => btn('who', `${face(p, 'far')}<span class="grow"><b>${esc(p.name)}</b><span>${esc(p.place || 'Far away')}</span></span>`, 'farone', pickAttr(p))).join('')}</div>` : ''}`}</main>`;
+}
+
+// ---- Blessings: one thread each, grown into a tree ----
+const yearTint = (i, n) => { const a = [169, 121, 63], b = [255, 208, 138], k = n < 2 ? 0.6 : i / (n - 1); return `rgb(${a.map((v, j) => Math.round(v + (b[j] - v) * k)).join()})`; };
+function blessScreen() {
+  const years = c.blessYears(db), n = db.blessings.length;
+  if (S.year && !years.includes(S.year)) S.year = 0;
+  const pool = db.blessings.filter((b) => !S.year || b.y === S.year), cur = pool.find((b) => b.id === S.bless) ?? (S.year ? pool[0] : c.blessOf(db, t));
+  const threads = c.treeOf(db), lit = threads.find((x) => x.id === cur?.id);
+  const draw = (x, on) => `<g ${on ? 'class="lit"' : `style="color:${yearTint(x.yi, years.length)}" ${S.year && x.y !== S.year ? 'opacity=".18"' : ''}`}><path d="${x.d}"/><circle cx="${x.x}" cy="${x.py}" r="${on ? 8 : 4}"/></g>`;
+  const byYear = [...(S.year ? [S.year] : years)].sort((a, b) => b - a);
+  return `<main class="scroll" id="scroll"><header class="top"><div><p class="mono">${n ? `${n} good ${n === 1 ? 'thing' : 'things'} since ${years[0]}` : 'Good things that happened'}</p><h1>Blessings</h1></div>${btn('blessForm', icon('plus'), 'round', 'aria-label="Add a blessing"')}</header>
+    ${!n ? `<p class="empty">Add something that went well, big or small. Each one grows a thread on your tree.</p>${btn('blessForm', 'Add the first one', 'main')}` : `
+    <svg class="tree" viewBox="0 20 412 420" fill="none" stroke-linecap="round" role="img" aria-label="A tree with ${n} lights, one for each blessing">${threads.filter((x) => x !== lit).map((x) => draw(x)).join('')}${lit ? draw(lit, true) : ''}</svg>
+    <div class="chips years">${years.map((y, i) => btn('year', `<i style="background:${yearTint(i, years.length)}"></i>${y}`, 'chip', `data-v="${y}" aria-pressed="${S.year === y}"`)).join('')}</div>
+    ${cur ? `<section class="blesscard"><div class="grow"><p class="mono">From ${cur.y}</p><h2>${esc(cur.text)}</h2></div>${pool.length > 1 ? btn('another', 'Another', 'main', `data-id="${cur.id}"`) : ''}</section>` : ''}
+    ${byYear.map((y) => `<h2 class="part">${y}</h2>${db.blessings.filter((b) => b.y === y).sort((a, b) => b.at - a.at).map((b) => btn('blessForm', esc(b.text), 'blessrow', `data-id="${b.id}"`)).join('')}`).join('')}`}</main>`;
+}
+
+const TABS = [['line', 'Timeline'], ['goals', 'Goals'], ['people', 'People'], ['bless', 'Blessings'], ['projects', 'Projects']];
 function render() {
   if (broken) return;
   const base = $('#base'), key = S.locked ? 'lock' : db.welcomed ? S.tab + S.view + S.goals : 'hello', same = base.dataset.key === key, top = $('#scroll')?.scrollTop ?? 0;
   base.dataset.key = key;
   if (S.locked) base.innerHTML = `<main class="gate"><span class="seal">${icon('lock', 40)}</span><h1>LifeHub is locked</h1>${btn('unlock', 'Unlock', 'main')}${db.entries[t] ? '' : btn('write', 'Just write tonight', 'plain', `data-d="${t}"`)}</main>`;
-  else if (!db.welcomed) base.innerHTML = `<main class="gate start"><svg viewBox="0 0 390 300" aria-hidden="true"><g fill="none" stroke-width="30"><path d="M-40 280C190 280 160 60 430 60" stroke="#F59A2E"/><path d="M-40 310C190 310 160 90 430 90" stroke="#B9471F"/><path d="M-40 340C190 340 160 120 430 120" stroke="#7A2F17"/></g></svg><h1>One line for your whole year</h1><p>Your journal, goals and projects, kept on this phone only.</p>${btn('begin', 'Start my line', 'main')}${btn('restore', 'I have a LifeHub file', 'plain')}</main>`;
-  else base.innerHTML = `${{ line: lineScreen, goals: goalsScreen, projects: projectsScreen }[S.tab]()}<div class="fade ${S.tab === 'line' && S.view !== 'year' ? 'tall' : ''}"></div>
+  else if (!db.welcomed) base.innerHTML = `<main class="gate start"><svg viewBox="0 0 390 300" aria-hidden="true"><g fill="none" stroke-width="30"><path d="M-40 280C190 280 160 60 430 60" stroke="#F59A2E"/><path d="M-40 310C190 310 160 90 430 90" stroke="#B9471F"/><path d="M-40 340C190 340 160 120 430 120" stroke="#7A2F17"/></g></svg><h1>One line for your whole year</h1><p>Your journal, goals and people, kept on this phone only.</p>${btn('begin', 'Start my line', 'main')}${btn('restore', 'I have a LifeHub file', 'plain')}</main>`;
+  else base.innerHTML = `${{ line: lineScreen, goals: goalsScreen, people: peopleScreen, bless: blessScreen, projects: projectsScreen }[S.tab]()}<div class="fade ${S.tab === 'line' && S.view !== 'year' ? 'tall' : ''}"></div>
     <nav aria-label="Main">${TABS.map(([id, l]) => btn('tab', `${icon(id)}<span>${l}</span>`, '', `data-v="${id}" ${S.tab === id ? 'aria-current="page"' : ''}`)).join('')}</nav>`;
   if (same && $('#scroll')) $('#scroll').scrollTop = top;
   drawLine();
@@ -251,7 +308,7 @@ function drawLine() {
   const box = $('#line');
   if (!box) return;
   $('svg.trace', box)?.remove();
-  const X = 30, nodes = [...box.querySelectorAll('[data-node]')].map((el) => ({ el, kind: el.dataset.node, goal: el.dataset.goal, i: Number(el.dataset.i), y: el.offsetTop + (['drift', 'check'].includes(el.dataset.node) ? 22 : 11) }));
+  const X = 30, nodes = [...box.querySelectorAll('[data-node]')].map((el) => ({ el, kind: el.dataset.node, goal: el.dataset.goal, i: Number(el.dataset.i), y: el.offsetTop + (['drift', 'check', 'nudge'].includes(el.dataset.node) ? 22 : 11) }));
   const H = box.offsetHeight, wave = (x, a, b, k) => { const m = (b - a) / 2, s = k % 2 ? 7 : -7; return `C${x + s} ${a + m * 0.7} ${x + s} ${b - m * 0.7} ${x} ${b}`; };
   const lane = {}, out = [], dots = [];
   const main = nodes.filter((n) => n.kind !== 'drift' && n.kind !== 'pruned' && n.kind !== 'plan');
@@ -281,6 +338,9 @@ function drawLine() {
   for (const n of nodes) {
     if (n.kind === 'today') dots.push(`<circle cx="${X}" cy="${n.y}" r="10" fill="${db.entries[t] ? '#F59A2E' : '#17100A'}" stroke="#F59A2E" stroke-width="4"/>`);
     else if (n.kind === 'check') dots.push(`<circle cx="${X}" cy="${n.y}" r="12" fill="#F5E8CF"/><path d="M${X} ${n.y - 10}v20M${X - 8.7} ${n.y - 5}l17.4 10M${X - 8.7} ${n.y + 5}l17.4-10" stroke-width="2"/>`);
+    else if (n.kind === 'nudge') dots.push(`<circle cx="${X}" cy="${n.y}" r="9" fill="#17100A" stroke="#FFD08A" stroke-width="4"/>`);
+    else if (n.kind === 'bless') dots.push(`<circle cx="${X}" cy="${n.y}" r="8" fill="#FFD08A"/>`);
+    else if (n.kind === 'meet') dots.push(`<circle cx="${X}" cy="${n.y}" r="8" fill="#7CC4B0"/>`);
     else if (n.kind === 'late') dots.push(`<circle cx="${X}" cy="${n.y}" r="7" fill="#17100A" stroke="#E8603C" stroke-width="3"/>`);
     else if (n.kind === 'release') dots.push(`<path d="m${X} ${n.y - 11} 10 5.5v11l-10 5.5-10-5.5v-11z" fill="#F59A2E"/>`);
     else if (n.kind === 'log' || n.kind === 'done') dots.push(dia(n.y, '#7CC4B0'));
@@ -334,6 +394,45 @@ const sheetBody = {
       <div class="two">${btn('goalForm', 'Edit', 'plain', `data-id="${id}"`)}${g.pruned || done ? btn('sheet', 'Delete', 'plain', 'data-k="sure" data-v="1"') : btn('pruneSheet', 'Prune', 'plain', `data-id="${id}"`)}</div>
       ${g.logs.length ? `<div class="logs">${g.logs.map((l, i) => ({ ...l, i })).reverse().slice(0, 30).map((l) => `<div class="log"><span class="mono">${c.fmt(l.d, { day: 'numeric', month: 'short' })}</span><span class="grow">${esc(l.n) || 'Did something for it'}</span>${btn('unlog', icon('x', 16), 'mini', `data-id="${id}" data-i="${l.i}" aria-label="Remove this log"`)}</div>`).join('')}</div>` : ''}`;
   },
+  friendForm({ f }) {
+    return `<h2>Add a friend</h2><label class="field">Name<input data-f="name" value="${esc(f.name)}" maxlength="40" autocomplete="off"></label><p class="label">Where do they live?</p>${seg('formFar', [['', 'Nearby'], ['1', 'Far away']], f.far ? '1' : '')}
+      ${f.far ? `<label class="field">City, if you like<input data-f="place" value="${esc(f.place)}" maxlength="40" autocomplete="off"></label>` : ''}${f.err ? `<p class="hot" role="alert">${esc(f.err)}</p>` : ''}${btn('addFriend', 'Add friend', 'main')}`;
+  },
+  friend({ id, sure }) {
+    const p = c.person(db, id), s = c.seen(db, id, t), mine = db.meets.filter((m) => m.who.includes(id)).sort((a, b) => (a.d < b.d ? 1 : -1));
+    if (sure) return `<h2>Remove ${esc(p.name)}?</h2><p>Their photo goes too, and they come off the meetups you logged. This can't be undone.</p>${btn('dropFriend', 'Remove', 'danger', `data-id="${id}"`)}${btn('sheet', 'Keep', 'plain', 'data-k="sure" data-v=""')}`;
+    return `<div class="who">${face(p, `huge ${p.far ? 'far' : tone(s)}`)}<div class="grow"><h2>${esc(p.name)}</h2><div class="wrap">${btn('face', `${icon('camera', 20)}${p.photo ? 'Change photo' : 'Add a photo'}`, 'chip')}${p.photo ? btn('noFace', 'Remove', 'chip', `data-id="${id}"`) : ''}</div></div></div>
+      ${btn('meetForm', 'We met up', 'main', `data-id="${id}"`)}
+      ${p.plan && p.plan >= c.addDays(t, -2) ? `<div class="between"><span>Planned for ${c.fmt(p.plan, { weekday: 'long', day: 'numeric', month: 'long' })}</span>${btn('unplan', 'Cancel it', 'link', `data-id="${id}"`)}</div>` : btn('planMeet', 'Plan a meetup', 'plain', `data-id="${id}"`)}
+      <p class="label">Where do they live?</p>${seg('setFar', [['', 'Nearby'], ['1', 'Far away']], p.far ? '1' : '')}
+      ${p.far ? `<label class="field">City<input id="place" value="${esc(p.place)}" maxlength="40" autocomplete="off"></label><p class="soft small">You won't be asked about meeting up while they're far away.</p>` : `<p class="label">Suggest a meetup</p>${seg('setNudge', [['1', 'Now and then'], ['', 'Never']], p.nudge ? '1' : '')}<p class="soft small">${!p.nudge ? 'They stay on your People tab and never show on your timeline.' : s.gap ? `You meet about every ${every(s.gap)}, so I only ask once it's been longer than that.` : "I'll ask after about 2 months. Once you've met 3 times, I'll use your usual gap instead."}</p>`}
+      <h2 class="part">${mine.length ? `Met ${mine.length} ${mine.length === 1 ? 'time' : 'times'}` : 'No meetups yet'}</h2>${mine.length ? `<div>${mine.slice(0, 30).map((m) => btn('meetView', `<span class="mono">${c.fmt(m.d, { day: 'numeric', month: 'short', year: '2-digit' })}</span><span class="grow">${esc(m.what || (m.who.length > 1 ? `With ${c.nameList(m.who.filter((x) => x !== id).map((x) => c.person(db, x)?.name).filter(Boolean))}` : 'Just the two of you'))}</span>`, 'metrow', `data-id="${m.id}"`)).join('')}</div>` : ''}
+      <label class="field">Name<input id="pname" value="${esc(p.name)}" maxlength="40" autocomplete="off"></label>${btn('sheet', 'Remove this friend', 'link', 'data-k="sure" data-v="1"')}`;
+  },
+  // Starts with just the friend I tapped. Others are one tap away.
+  meetForm({ who, day, d, m, others, f }) {
+    const g = outingGoal(), names = c.nameList(who.map((id) => c.person(db, id).name));
+    return `<h2>${who.length ? `You met ${esc(names)}` : 'Who did you meet?'}</h2>${seg('meetDay', [['today', 'Today'], ['yesterday', 'Yesterday'], ['pick', 'Pick a day']], day)}${day === 'pick' ? calendar(m, d, null, t) : ''}
+      ${btn('sheet', `<span class="grow">${who.length > 1 ? `${who.length} people` : 'Just the two of you'}</span><b class="amber">${others ? 'Done' : 'Add others'}</b>`, 'othersrow', `data-k="others" data-v="${others ? '' : 1}" aria-expanded="${!!others}"`)}
+      ${others ? `<div class="faces">${[...db.people].sort((a, b) => (a.name < b.name ? -1 : 1)).map((p) => btn('withThem', `${face(p, who.includes(p.id) ? 'ok' : '')}<span>${esc(p.name)}</span>`, 'pickface', `data-id="${p.id}" aria-pressed="${who.includes(p.id)}"`)).join('')}</div>` : ''}
+      <label class="field">What did you do? (optional)<input data-f="what" value="${esc(f.what)}" maxlength="200" placeholder="Badminton, dinner, a movie" autocomplete="off"></label>
+      ${g ? btn('countGoal', `<span class="grow">Also log "${esc(g.title)}"</span><i class="switch ${f.goal ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${f.goal}"`) : ''}
+      ${btn('saveMeet', d === t ? 'Save for today' : `Save for ${longDay(d)}`, 'main', who.length ? '' : 'disabled')}`;
+  },
+  planMeet: ({ id, d, m }) => `<h2>Meet ${esc(c.person(db, id).name)}</h2><p>Pick a day. It shows on your timeline until then.</p>${calendar(m, d, t, null)}${btn('savePlan', `Plan for ${c.fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}`, 'main', `data-id="${id}"`)}`,
+  meetView({ id, sure }) {
+    const m = db.meets.find((x) => x.id === id);
+    return `<p class="mono">${c.fmt(m.d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p><h2>Met ${esc(c.metNames(db, m))}</h2>${m.what ? `<p>${esc(m.what)}</p>` : ''}<div class="faces">${m.who.map((x) => c.person(db, x)).filter(Boolean).map((p) => btn('friend', `${face(p, 'ok')}<span>${esc(p.name)}</span>`, 'pickface', `data-id="${p.id}"`)).join('')}</div>${btn('dropMeet', 'Remove this meetup', 'plain', `data-id="${id}"`)}`;
+  },
+  blessForm({ id, f, sure, hearing }) {
+    const now = c.yearOf(t), years = [...new Set([...Array.from({ length: 5 }, (_, i) => now - i), ...c.blessYears(db), f.y])].sort((a, b) => b - a);
+    if (sure) return `<h2>Remove this blessing?</h2><p>${esc(f.text)}</p>${btn('dropBless', 'Remove it', 'danger', `data-id="${id}"`)}${btn('sheet', 'Keep it', 'plain', 'data-k="sure" data-v=""')}`;
+    return `<h2>${id ? 'Edit this one' : f.from ? 'Is this one a blessing?' : 'What went well?'}</h2>${f.from ? '<p class="soft">From the entry you just saved. Change the words if you like.</p>' : ''}
+      <div class="say"><textarea data-f="text" aria-label="Your blessing" maxlength="300" placeholder="Write it, or tap the mic and say it">${esc(f.text)}</textarea>${btn('sayBless', icon(hearing ? 'check' : 'mic', 22), `round ${hearing ? 'on' : ''}`, `aria-label="${hearing ? 'Done talking' : 'Say it'}"`)}</div>${hearing ? '<p class="soft small" role="status">Listening. Tap the tick when you\'re done</p>' : ''}${f.err ? `<p class="hot" role="alert">${esc(f.err)}</p>` : ''}
+      <p class="label">Which year?</p><div class="chips">${years.map((y) => btn('blessYear', y, 'chip', `data-v="${y}" aria-pressed="${f.y === y}"`)).join('')}</div>
+      ${btn('saveBless', id ? 'Save changes' : f.from ? 'Keep it' : 'Add it to the tree', 'main')}${f.from ? btn('close', 'Not this time', 'plain') : ''}${id ? btn('sheet', 'Remove it', 'link', 'data-k="sure" data-v="1"') : ''}
+      ${id ? '' : btn('toggleSuggest', `<span class="grow">Suggest one from my journal<span class="soft">${db.settings.suggest ? 'After you save an entry I may offer one line. Nothing is added until you tap Keep it' : 'Off. Only what you add yourself goes on the tree'}</span></span><i class="switch ${db.settings.suggest ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${db.settings.suggest}"`)}`;
+  },
   redo: () => `<h2>Do ${c.monthName(c.monthOf(t))} again?</h2><p>You already did a check-in this month. When you save the new one, it replaces those answers.</p>${btn('redo', 'Do it again', 'main')}${btn('close', 'Keep what I have', 'plain')}`,
   // One low part of life to one goal in focus: which part (if level), which goal, a new goal, or which one to swap out.
   pick({ step: at, areas, area, g, out, f }) {
@@ -375,9 +474,21 @@ const sheetBody = {
       <label class="field">Gemini key for a better tidy-up (optional)<input id="key" type="password" value="${esc(phone.aiKey())}" autocomplete="off" spellcheck="false"></label>
       <p class="soft small">Without a key, tidying happens on this phone. With one, what you say in the journal and check-ins is sent to Google, and on its free plan Google may use them to improve its products.</p>
       <h2 class="part">Backup</h2><p class="${S.backupErr ? 'hot' : 'soft'}">${S.backupErr ? `The last backup failed: ${esc(S.backupErr)}` : phone.isNative() ? `Saved to Documents/LifeHub on this phone after every change${at ? `. Last one ${ago(at)}` : ''}. Send a copy to Google Drive now and then, in case you lose the phone.` : 'Download a copy now and then.'}</p>
-      ${btn('share', 'Send a backup', 'main')}${btn('restore', 'Restore from a file', 'plain')}<p class="soft small">To restore, pick the .json file and the photos together. Nothing already here is removed. Backup files aren't locked, so keep them somewhere private.</p>`;
+      ${btn('share', 'Send a backup', 'main')}${btn('restore', 'Restore from a file', 'plain')}<p class="soft small">To restore, pick the .json file and the photos together. Nothing already here is removed. The same button adds friends and blessings from a LifeHub file. Backup files aren't locked, so keep them somewhere private.</p>`;
   },
 };
+
+// A month to pick one day from. Days outside lo to hi can't be tapped.
+function calendar(m, sel, lo, hi) {
+  const pad = (new Date(m + 'T00:00:00Z').getUTCDay() + 6) % 7, before = c.addDays(m, -1), next = c.addDays(m, 32).slice(0, 8) + '01';
+  let days = '<span></span>'.repeat(pad);
+  for (let d = m; d.slice(0, 7) === m.slice(0, 7); d = c.addDays(d, 1)) days += (lo && d < lo) || (hi && d > hi) ? `<span class="off">${Number(d.slice(8))}</span>` : btn('calDay', Number(d.slice(8)), d === sel ? 'on' : '', `data-d="${d}" aria-label="${longDay(d)}" aria-pressed="${d === sel}"`);
+  const arrow = (act, d, ok, say) => btn('calMonth', icon(act, 22), 'mini', `data-d="${d}" aria-label="${say}" ${ok ? '' : 'disabled'}`);
+  return `<div class="picker"><div class="between">${arrow('prev', before.slice(0, 8) + '01', !lo || before >= lo, 'Earlier month')}<b>${c.fmt(m, { month: 'long', year: 'numeric' })}</b>${arrow('next', next, !hi || next <= hi, 'Later month')}</div><div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => `<span class="mono">${x}</span>`).join('')}${days}</div></div>`;
+}
+// The goal a meetup can count towards, like "One outing with friends per month".
+const outingGoal = () => db.goals.find((g) => !g.pruned && !c.isDone(g) && !g.auto && /\b(outings?|hang ?(outs?|ing out)|(meet|see|with)\b.*\bfriends?)\b/i.test(`${g.title} ${g.unit}`));
+const firstOf = (d) => d.slice(0, 8) + '01';
 
 // The check-in uses the same screen, voice and drafts as the journal.
 function checkHtml(j) {
@@ -565,6 +676,8 @@ async function saveEntry() {
   if (!j.edit) Object.assign(S, { tab: 'line', view: 'line' });
   db.welcomed = true;
   await commit(j.edit ? 'Changes saved' : c.beforeLine(j.d) ? (j.d === t ? 'Tonight is written' : `${c.fmt(j.d, { weekday: 'long' })} is written`) : `Day ${c.dayNo(j.d)} is on the line`);
+  const glad = !j.edit && db.settings.suggest && !S.locked && c.gladLine(j.text);
+  if (glad) show('blessForm', { f: { text: glad.slice(0, 300), y: c.yearOf(j.d), from: true } });
   if (!j.edit && !localStorage.getItem('lh.asked')) { localStorage.setItem('lh.asked', '1'); if (await phone.askToNotify()) phone.schedule(db); }
 }
 
@@ -602,9 +715,9 @@ const on = {
   goalsView: ({ v }) => { S.goals = v; S.look = null; render(); $('#scroll').scrollTop = 0; },
   older: () => { S.shown += 120; render(); },
   settings: () => show('settings'),
-  close: () => { S.sheet = null; renderOver(); },
+  close: () => { if (S.sheet?.hearing) phone.hush().catch(() => {}); S.sheet = null; renderOver(); },
   sheet: ({ k, v }) => { S.sheet[k] = v; renderOver(); },
-  undo: () => { const f = undoing; $('#toast').innerHTML = ''; f?.(); },
+  undo: () => { const f = undoing; $('#toast').innerHTML = ''; if (f && ['friend', 'meetView', 'planMeet'].includes(S.sheet?.kind)) S.sheet = null; f?.(); },
   begin: async () => { db.welcomed = true; await commit(); },
   unlock,
   write: ({ d }) => openJournal(d),
@@ -716,6 +829,97 @@ const on = {
     S.sheet = null;
     change('Goal saved', () => { if (old) Object.assign(goal(f.id), next); else db.goals.push(c.cleanGoal({ id: c.uid(), start: t, logs: [], ...next })); });
   },
+  // People
+  who: ({ id }) => { S.who = id; render(); },
+  friendForm: () => show('friendForm', { f: { name: '', far: false, place: '' } }),
+  formFar: ({ v }) => { form().far = !!v; renderOver(); },
+  addFriend: () => {
+    const f = form(), name = f.name.trim();
+    f.err = !name ? 'Give them a name first' : db.people.some((p) => p.name.toLowerCase() === name.toLowerCase()) ? `${name} is already here` : '';
+    if (f.err) { renderOver(); return; }
+    const p = c.cleanPerson({ id: c.uid(), name, far: f.far, place: f.place });
+    S.who = p.id; S.sheet = { kind: 'friend', id: p.id };
+    db.people.push(p);
+    commit(`${name} added`);
+  },
+  friend: ({ id }) => show('friend', { id }),
+  face: () => $('#face').click(),
+  noFace: async ({ id }) => { const p = c.person(db, id), old = p.photo; p.photo = null; await commit('Photo removed'); store.dropPhoto(old).catch(() => {}); },
+  setFar: ({ v }) => { const p = c.person(db, S.sheet.id); p.far = !!v; if (p.far) p.plan = null; commit(); },
+  setNudge: ({ v }) => { c.person(db, S.sheet.id).nudge = !!v; commit(); },
+  dropFriend: async ({ id }) => {
+    const { photo, name } = c.person(db, id);
+    S.sheet = null; S.who = null;
+    db.people = db.people.filter((p) => p.id !== id);
+    db.meets = db.meets.map((m) => ({ ...m, who: m.who.filter((x) => x !== id) })).filter((m) => m.who.length);
+    if (db.nudge?.who === id) db.nudge.off = true;
+    await commit(`${name} removed`);
+    if (photo) store.dropPhoto(photo).catch(() => {});
+  },
+  meetForm: ({ id }) => { const g = outingGoal(); show('meetForm', { who: id ? [id] : [], day: 'today', d: t, m: firstOf(t), f: { what: '', goal: !!g && !g.logs.some((l) => l.d.slice(0, 7) === t.slice(0, 7)) } }); },
+  meetDay: ({ v }) => { Object.assign(S.sheet, { day: v, d: v === 'yesterday' ? c.addDays(t, -1) : t, m: firstOf(t) }); renderOver(); },
+  calMonth: ({ d }) => { S.sheet.m = d; renderOver(); },
+  calDay: ({ d }) => { S.sheet.d = d; renderOver(); },
+  withThem: ({ id }) => { const w = S.sheet.who; S.sheet.who = w.includes(id) ? w.filter((x) => x !== id) : [...w, id]; renderOver(); },
+  countGoal: () => { form().goal = !form().goal; renderOver(); },
+  saveMeet: () => {
+    const { who, d, f } = S.sheet, g = f.goal && outingGoal(), m = c.cleanMeet({ id: c.uid(), d, who, what: f.what }), names = c.nameList(who.map((id) => c.person(db, id).name));
+    S.sheet = null; [S.who] = who;
+    change(`Met ${names}`, () => {
+      db.meets.push(m);
+      for (const id of who) { const p = c.person(db, id); if (p.plan && p.plan <= c.addDays(d, 2)) p.plan = null; p.quiet = null; }
+      if (g) { const x = goal(g.id); x.logs.push({ d, n: `Met ${names}`.slice(0, 500) }); x.logs.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)); if (x.target && x.logs.length >= x.target) x.done = t; }
+    });
+  },
+  meetView: ({ id }) => show('meetView', { id }),
+  dropMeet: ({ id }) => {
+    const m = db.meets.find((x) => x.id === id), note = `Met ${c.metNames(db, m)}`;
+    S.sheet = null;
+    change('Meetup removed', () => {
+      db.meets = db.meets.filter((x) => x.id !== id);
+      for (const g of db.goals) { const i = g.logs.findIndex((l) => l.d === m.d && l.n === note); if (i >= 0) { g.logs.splice(i, 1); if (g.target && g.logs.length < g.target) g.done = null; } } // the goal log it made goes with it
+    });
+  },
+  planMeet: ({ id }) => { const d = c.nextSaturday(t); show('planMeet', { id, d, m: firstOf(d) }); },
+  savePlan: ({ id }) => { const { d } = S.sheet; S.sheet = null; change(`Planned for ${c.fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}`, () => { c.person(db, id).plan = d; }); },
+  unplan: ({ id }) => { S.sheet = null; change('Plan cancelled', () => { c.person(db, id).plan = null; }); },
+  notNow: ({ id }) => change(`Okay, I'll leave ${c.person(db, id).name} for a month`, () => { c.person(db, id).quiet = c.addDays(t, 30); db.nudge.off = true; }),
+  // Blessings
+  toBless: ({ id }) => { Object.assign(S, { tab: 'bless', bless: id, year: 0 }); render(); $('#scroll').scrollTop = 0; },
+  year: ({ v }) => { S.year = S.year === Number(v) ? 0 : Number(v); S.bless = null; render(); },
+  another: ({ id }) => { const pool = db.blessings.filter((b) => b.id !== id && (!S.year || b.y === S.year)); S.bless = pool[Math.floor(Math.random() * pool.length)].id; render(); },
+  blessForm: ({ id }) => { const b = id && db.blessings.find((x) => x.id === id); show('blessForm', { id, f: b ? { ...b } : { text: '', y: c.yearOf(t) } }); },
+  blessYear: ({ v }) => { form().y = Number(v); renderOver(); },
+  sayBless: async () => {
+    const sh = S.sheet, f = sh.f;
+    if (sh.hearing) {
+      sh.hearing = false;
+      const said = await phone.hush().catch(() => '') || sh.said;
+      if (S.sheet !== sh) return;
+      if (said) f.text = [sh.before, c.tidy(said).replace(/[.]$/, '')].filter(Boolean).join(' ').slice(0, 300); else f.err = "Didn't catch anything. Try again, or type it.";
+      renderOver(); return;
+    }
+    Object.assign(sh, { hearing: true, said: '', before: f.text.trim() }); f.err = '';
+    renderOver();
+    try {
+      await phone.listen({ lang: db.settings.lang, level: () => {}, heard: (x) => { sh.said = x; if (S.sheet === sh && sh.hearing) { f.text = [sh.before, x].filter(Boolean).join(' ').slice(0, 300); $('.say textarea').value = f.text; } }, deaf: () => { if (S.sheet === sh && sh.hearing) on.sayBless(); } });
+      if (S.sheet !== sh) phone.hush().catch(() => {});
+    } catch (e) { sh.hearing = false; f.err = e.message; if (S.sheet === sh) renderOver(); }
+  },
+  saveBless: async () => {
+    const sh = S.sheet, f = sh.f;
+    if (sh.hearing) { await on.sayBless(); if (S.sheet !== sh) return; }
+    const text = f.text.trim();
+    if (!text) { f.err = 'Write or say something first'; renderOver(); return; }
+    const id = sh.id ?? c.uid();
+    S.sheet = null;
+    if (S.tab === 'bless') { S.bless = id; if (S.year) S.year = f.y; }
+    change(sh.id ? 'Changes saved' : `Added. That's ${db.blessings.length + 1} good things`.replace("That's 1 good things", "That's your first one"), () => {
+      if (sh.id) Object.assign(db.blessings.find((b) => b.id === id), { text, y: f.y }); else db.blessings.push(c.cleanBless({ id, y: f.y, text, at: Date.now() }));
+    }).then(() => { if (S.tab === 'bless') $('#scroll').scrollTop = 0; });
+  },
+  dropBless: ({ id }) => { S.sheet = null; change('Blessing removed', () => { db.blessings = db.blessings.filter((b) => b.id !== id); }); },
+  toggleSuggest: () => { db.settings.suggest = !db.settings.suggest; commit(); },
   // Projects
   filter: ({ v }) => { S.filter = v; render(); },
   project: ({ id }) => { S.open = S.open === id ? null : id; render(); },
@@ -766,10 +970,33 @@ document.addEventListener('change', async (e) => {
   if (id === 'time' && value) { db.settings.time = value; await commit(`Reminder set for ${value}`); }
   if (id === 'key') { phone.setAiKey(value); toast(value.trim() ? 'Gemini tidy is on' : 'Tidying stays on this phone'); }
   if (id === 'gallery' || id === 'camera') { const [file] = files; e.target.value = ''; pickPhoto(file); }
+  if (id === 'face') { const [file] = files; e.target.value = ''; setFace(file); }
+  if (id === 'place' || id === 'pname') {
+    const p = c.person(db, S.sheet?.id), v = value.trim();
+    if (!p || (id === 'pname' && !v)) return;
+    p[id === 'place' ? 'place' : 'name'] = v; await commit();
+  }
   if (id === 'restore') { const all = [...files]; e.target.value = ''; restore(all); }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') back(); });
 addEventListener('resize', () => { drawLine(); drawMap(); });
+
+async function setFace(file) {
+  const p = c.person(db, S.sheet?.id);
+  if (!file || !p) return;
+  try {
+    const blob = await store.shrink(file, true), id = `p-${c.uid()}`, old = p.photo;
+    await store.putPhoto(id, blob);
+    p.photo = id;
+    await commit(`${p.name}'s photo is in`);
+    if (old) store.dropPhoto(old).catch(() => {});
+  } catch { toast("That picture couldn't be opened. Try another one"); }
+}
+// Picks this week's suggestion, if someone is due. Saved quietly so it stays the same all day.
+function refreshNudge() {
+  const n = c.nextNudge(db, t);
+  if (n !== db.nudge) { db.nudge = n; store.save(db).catch(() => {}); }
+}
 
 async function restore(files) {
   const file = files.find((f) => /json/i.test(f.type) || /\.json$/i.test(f.name));
@@ -777,11 +1004,12 @@ async function restore(files) {
   try {
     const next = c.merge(db, JSON.parse(await file.text()));
     let n = 0;
-    const wanted = new Set(Object.values(next.entries).map((e) => e.photo).filter(Boolean));
+    const wanted = new Set(c.photoIds(next));
     for (const f of files) { const id = f.name.replace(/\.jpe?g$/i, ''); if (wanted.has(id)) { await store.putPhoto(id, f.slice(0, f.size, 'image/jpeg')); n += 1; } }
     db = next;
     S.sheet = null;
-    await commit(`Restored. ${Object.keys(db.entries).length} days, ${db.goals.length} goals${n ? `, ${n} photos` : ''}`);
+    refreshNudge();
+    await commit(`Restored. ${Object.keys(db.entries).length} days, ${db.goals.length} goals${db.people.length ? `, ${db.people.length} friends` : ''}${db.blessings.length ? `, ${db.blessings.length} blessings` : ''}${n ? `, ${n} photos` : ''}`);
   } catch (e) { toast(e instanceof SyntaxError ? "That file isn't a LifeHub backup" : e.message); }
 }
 
@@ -803,6 +1031,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { left = Date.now(); return; }
   t = c.today();
   if (db.settings.lock && left && Date.now() - left > 60000 && !S.locked) { S.locked = true; S.sheet = null; if (S.j?.check) { if (S.j.step === 'talk') on.closeJournal(); S.j = null; } if (S.j?.edit) S.j = null; render(); if (!S.j) unlock(); return; }
+  refreshNudge();
   if (!S.j && !S.sheet) render();
   phone.schedule(db).catch(() => {});
   readGithub();
@@ -813,6 +1042,7 @@ try {
   S.locked = db.settings.lock;
   const draft = readDraft();
   if (draft?.d < c.addDays(t, -1)) rescueDraft();
+  refreshNudge();
   render();
   document.fonts?.ready.then(() => { drawLine(); drawMap(); });
   phone.onOpen((what) => { if (what === 'talk') openJournal(c.today()); });

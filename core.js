@@ -111,6 +111,79 @@ export function lowest(check) {
 // How far a part moved between two check-ins. 0 when either one skipped it.
 export const moved = (check, last, area) => (check.s[area] && last?.s[area] ? check.s[area] - last.s[area] : 0);
 
+// ---- People: who I met, how often, and when to suggest someone ----
+const USUAL = 60; // days between meetups until there are enough of them to know better
+export const person = (db, id) => db.people.find((p) => p.id === id);
+export const nameList = (names) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+export const metNames = (db, m) => nameList(m.who.map((id) => person(db, id)?.name).filter(Boolean));
+export function seen(db, id, t) {
+  const days = [...new Set(db.meets.filter((m) => m.who.includes(id)).map((m) => m.d))].sort(), last = days.at(-1) ?? null;
+  return { days, last, since: last ? Math.max(0, daysBetween(last, t)) : null, gap: days.length > 2 ? Math.max(7, Math.round(daysBetween(days[0], last) / (days.length - 1))) : null };
+}
+// Nearby friends who are past their usual gap, longest overdue first. Never met yet comes last.
+export function overdue(db, t) {
+  return db.people.filter((p) => !p.far && p.nudge && !p.plan && !(p.quiet && p.quiet > t)).map((p) => { const s = seen(db, p.id, t); return { p, by: s.last ? s.since / ((s.gap ?? USUAL) + 7) : 1 }; })
+    .filter((x) => x.by >= 1).sort((a, b) => b.by - a.by).map((x) => x.p);
+}
+// One suggestion a week at most. It shows for three days, or until it's answered.
+export function nextNudge(db, t) {
+  const n = db.nudge, age = n ? daysBetween(n.d, t) : -1;
+  if (n && age >= 0 && age < 7) return n;
+  const p = overdue(db, t)[0];
+  return p ? { who: p.id, d: t, off: false } : n;
+}
+export function nudged(db, t) {
+  const n = db.nudge, p = n && person(db, n.who), age = n ? daysBetween(n.d, t) : -1;
+  return p && !n.off && age >= 0 && age < 3 && !p.far && p.nudge && !p.plan && !((seen(db, p.id, t).last ?? '') >= n.d) ? p : null;
+}
+// Where everyone sits around me. Distance is time since we met; the angle is wherever there's room. Same data, same picture.
+export function orbit(db, t, W = 372, H = 440) {
+  const rx = W / 2 - 34, ry = H / 2 - 42, out = [];
+  const all = db.people.filter((p) => !p.far).map((p) => ({ p, ...seen(db, p.id, t) })).sort((a, b) => (a.since ?? 1e6) - (b.since ?? 1e6) || (a.p.name < b.p.name ? -1 : 1));
+  for (const q of all) {
+    const want = q.last ? Math.min(0.88, 0.36 + 0.15 * (q.since / 30)) : 1;
+    let best = null;
+    for (const k of [want, want + 0.05, want - 0.05, want + 0.1, want + 0.15, want + 0.2, want - 0.1]) {
+      if (k > 1 || k < 0.36) continue;
+      for (let a = 0; a < 72; a += 1) {
+        const at = ((a * 5 + 200) % 360) * Math.PI / 180, x = W / 2 + rx * k * Math.cos(at), y = H / 2 + ry * k * Math.sin(at);
+        let room = 9, pull = 0;
+        for (const o of out) { room = Math.min(room, Math.max(Math.abs(o.x - x) / 66, Math.abs(o.y - y) / 72)); if (q.last && o.last === q.last) pull = Math.max(pull, 1 - Math.hypot(o.x - x, o.y - y) / 400); }
+        room = Math.min(room, Math.max(Math.abs(W / 2 - x) / 60, Math.abs(H / 2 - y) / 62));
+        const fit = Math.min(room, 1) * 10 + pull * 2 + Math.min(room, 2) * 0.5;
+        if (!best || fit > best.fit + 1e-9) best = { x, y, at, fit, room };
+      }
+      if (best.room >= 1) break;
+    }
+    out.push({ ...q, x: best.x, y: best.y, at: best.at });
+  }
+  return out;
+}
+
+// ---- Blessings ----
+export const blessYears = (db) => [...new Set(db.blessings.map((b) => b.y))].sort((a, b) => a - b);
+export const blessOf = (db, t) => (db.blessings.length ? db.blessings[(Math.imul(daysBetween('2020-01-01', t), 2654435761) >>> 0) % db.blessings.length] : null);
+const GLAD = /\b(happy|grateful|thankful|blessed|alhamdulillah|syukur|laughed|laughing|proud|finally|first time|loved?|amazing|best|won|passed|fun|enjoyed|gembira|seronok|bangga|menang|lulus|best gila)\b/gi;
+export function gladLine(text) {
+  const all = (text.match(/[^.!?\n]+[.!?]?/g) ?? []).map((x) => x.trim()).filter((x) => x.length > 11 && x.length < 160).map((x) => ({ x, n: x.match(GLAD)?.length ?? 0 }));
+  return all.sort((a, b) => b.n - a.n)[0]?.n ? all[0].x.replace(/[.]$/, '') : '';
+}
+// Every blessing is one thread, from a root through the trunk to a light. Newer years reach further out.
+export function treeOf(db, W = 412) {
+  const years = blessYears(db), f = (n) => n.toFixed(1), mid = W / 2, out = [];
+  years.forEach((y, yi) => {
+    const mine = db.blessings.filter((b) => b.y === y).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)), n = mine.length;
+    const rad = years.length === 1 ? 140 : 66 + (106 * yi) / (years.length - 1);
+    mine.forEach((b, j) => {
+      const k = out.length, a = Math.PI * (0.03 + (0.94 * (j + 0.5)) / n), r = rad + 11 * Math.sin(j * 2.4 + rad), side = Math.abs(Math.cos(a));
+      const x = mid - r * 1.04 * Math.cos(a), py = 236 - r * 1.14 * Math.sin(a) + 26 * side, slot = (x - mid) / 178, up = mid + slot * 21, low = mid - slot * 17;
+      const x0 = mid - slot * 158 + 9 * Math.sin(k), y0 = 408 + 22 * Math.sin(k * 1.7) - 26 * Math.abs(slot), cx = mid + (x - mid) * (0.45 + 0.35 * side), cy = py + 46 * Math.sin(a) - 34 * side;
+      out.push({ id: b.id, y, yi, x: f(x), py: f(py), d: `M${f(x0)} ${f(y0)}C${f(mid + (x0 - mid) * 0.45)} ${f(y0 - 14)} ${f(low)} 372 ${f(low)} 344C${f(low)} 318 ${f(up)} 314 ${f(up)} 288C${f(up)} 246 ${f(cx)} ${f(cy)} ${f(x)} ${f(py)}` });
+    });
+  });
+  return out;
+}
+
 // ---- Timeline, newest first ----
 export function timeline(db, t) {
   const rows = [];
@@ -121,15 +194,18 @@ export function timeline(db, t) {
     if (g.pruned) rows.push({ kind: 'pruned', d: g.pruned.d, g });
     if (g.done) rows.push({ kind: 'done', d: g.done, g });
   }
+  for (const m of db.meets) rows.push({ kind: 'meet', d: m.d, m });
   if (t >= LINE_START) rows.push({ kind: 'start', d: LINE_START });
-  const rank = { done: 0, pruned: 1, log: 2, release: 3, entry: 4, start: 5 };
+  const rank = { done: 0, pruned: 1, log: 2, meet: 2.5, release: 3, entry: 4, start: 5 };
   rows.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : rank[a.kind] - rank[b.kind] || (b.i ?? 0) - (a.i ?? 0)));
   const y = addDays(t, -1);
   // Only offer yesterday once the journal is in use.
   const late = canWrite(db.entries, y, t) && Object.keys(db.entries).length ? [{ kind: 'late', d: y }] : [];
   const side = db.goals.map((g) => ({ g, drift: drift(g, t) })).filter((x) => x.drift).map((x) => ({ kind: 'drift', d: t, ...x }));
   const plans = db.goals.filter((g) => !g.pruned && !isDone(g) && g.plan && g.plan >= t).sort((a, b) => (a.plan < b.plan ? -1 : 1)).map((g) => ({ kind: 'plan', d: t, g }));
-  return [{ kind: 'today', d: t }, ...(checkDue(db, t) ? [{ kind: 'check', d: t }] : []), ...side, ...plans, ...late, ...rows];
+  const ask = nudged(db, t), bless = blessOf(db, t);
+  const meetups = db.people.filter((p) => p.plan && p.plan >= addDays(t, -2)).sort((a, b) => (a.plan < b.plan ? -1 : 1)).map((p) => ({ kind: 'meetplan', d: t, p }));
+  return [{ kind: 'today', d: t }, ...(checkDue(db, t) ? [{ kind: 'check', d: t }] : []), ...(ask ? [{ kind: 'nudge', d: t, p: ask }] : []), ...(bless ? [{ kind: 'bless', d: t, b: bless }] : []), ...meetups, ...side, ...plans, ...late, ...rows];
 }
 
 // One event per project per day, so ten builds in an evening stay one dot on the line.
@@ -172,7 +248,7 @@ const str = (v, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
 const day = (v) => (typeof v === 'string' && isDay(v) ? v : null);
 const int = (v, hi) => (Number.isFinite(v) ? Math.min(hi, Math.max(0, Math.floor(v))) : 0);
 const list = (v) => (Array.isArray(v) ? v : []);
-const safeId = (v) => (/^[\w-]{1,40}$/.test(v) ? v : null);
+const safeId = (v) => (typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : null);
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 export function cleanGoal(g) {
@@ -188,6 +264,11 @@ export function cleanCheck(k) {
   const s = Object.fromEntries(AREAS.map((a) => [a, score(k?.s?.[a])]).filter(([, n]) => n)), joy = score(k?.joy);
   return joy || Object.keys(s).length ? { d: day(k.d) || '', s, joy, note: str(k.note, 5000), at: Number.isFinite(k.at) ? k.at : 0 } : null;
 }
+export function cleanPerson(p) {
+  return { id: safeId(p.id) || uid(), name: str(p.name, 40).trim(), photo: safeId(p.photo), far: p.far === true, place: str(p.place, 40).trim(), nudge: p.nudge !== false, quiet: day(p.quiet), plan: day(p.plan) };
+}
+export const cleanMeet = (m) => ({ id: safeId(m.id) || uid(), d: day(m.d), who: [...new Set(list(m.who).filter((x) => safeId(x)))], what: str(m.what, 200).trim() });
+export const cleanBless = (b) => ({ id: safeId(b.id) || uid(), y: Number.isInteger(b.y) && b.y > 1900 && b.y < 2200 ? b.y : 0, text: str(b.text, 300).trim(), at: Number.isFinite(b.at) ? b.at : 0 });
 export function cleanProject(p) {
   return {
     id: safeId(p.id) || uid(), name: str(p.name, 60), repo: /^[\w.-]{1,100}$/.test(p.repo) ? p.repo : '',
@@ -197,10 +278,10 @@ export function cleanProject(p) {
 }
 
 export const EMPTY = () => ({
-  v: 1, install: uid(), welcomed: false, entries: {}, goals: [], events: {}, checks: {},
+  v: 1, install: uid(), welcomed: false, entries: {}, goals: [], events: {}, checks: {}, people: [], meets: [], blessings: [], nudge: null,
   projects: [['TrenOk', 'LRT-Kelana-Jaya-Alert', 'Live'], ['FinanceHub', 'Finance-Hub', 'Live'], ['Notes', 'Notes', 'Live'], ['FitnessHub', 'FitnessHub', 'Live'], ['Guitar coach', 'guitar', 'Building'], ['LifeHub', 'LifeHub', 'Building']]
     .map(([name, repo, status]) => cleanProject({ id: repo, name, repo, status })),
-  settings: { remind: true, time: '22:30', lock: false, lang: 'en-US' },
+  settings: { remind: true, time: '22:30', lock: false, lang: 'en-US', suggest: false },
 });
 
 // Joins a file into what's already here. Nothing already on the phone is lost: the newer copy of a day wins.
@@ -235,7 +316,27 @@ export function merge(db, file) {
     const k = isDay(`${m}-01`) && cleanCheck(raw);
     if (k && (!out.checks[m] || k.at > out.checks[m].at)) out.checks[m] = k;
   }
+  // A friend already here under the same name stays as they are, and meetups in the file join them.
+  const same = new Map();
+  for (const raw of list(file.people)) {
+    const p = raw && cleanPerson(raw);
+    if (!p?.name) continue;
+    const old = out.people.find((x) => x.id === p.id) ?? out.people.find((x) => x.name.toLowerCase() === p.name.toLowerCase());
+    if (raw.id) same.set(raw.id, old?.id ?? p.id);
+    if (!old) out.people.push(p); else old.photo ??= p.photo;
+  }
+  for (const raw of list(file.meets)) {
+    const m = raw && cleanMeet(raw);
+    if (!m?.d) continue;
+    m.who = [...new Set(m.who.map((id) => same.get(id) ?? id))].filter((id) => person(out, id));
+    if (m.who.length && !out.meets.some((x) => x.id === m.id || (x.d === m.d && [...x.who].sort().join() === [...m.who].sort().join()))) out.meets.push(m);
+  }
+  for (const raw of list(file.blessings)) {
+    const b = raw && cleanBless(raw);
+    if (b?.text && b.y && !out.blessings.some((x) => x.id === b.id || (x.y === b.y && x.text === b.text))) out.blessings.push(b);
+  }
   out.welcomed = true;
   return countJournal(out);
 }
+export const photoIds = (db) => [...Object.values(db.entries), ...db.people].map((x) => x.photo).filter(Boolean);
 export const exportFile = (db) => JSON.stringify({ app: 'LifeHub', savedAt: new Date().toISOString(), ...db });
