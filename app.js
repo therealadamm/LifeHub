@@ -398,15 +398,17 @@ function journalHtml() {
   if (j.check && j.step !== 'talk') return checkHtml(j);
   const before = !j.check && c.beforeLine(j.d);
   const head = `<div class="between jhead">${btn('closeJournal', 'Cancel', 'plaintext')}<span class="mono">${j.check ? `${c.monthName(j.check)} check-in` : `${j.d === t ? '' : `${c.shortDay(j.d)}, `}${before ? 'Warm-up' : `day ${c.dayNo(j.d)}`}`}</span></div>`;
+  const days = [t, c.addDays(t, -1)]; // today unless I say otherwise; yesterday only while it's still empty
+  const pick = !j.check && !j.edit && days.includes(j.d) && days.every((d) => c.canWrite(db.entries, d, t)) ? seg('writeFor', [[days[0], 'Today'], [days[1], 'Yesterday']], j.d) : '';
   if (j.quit) return `${head}<h1>Leave this entry?</h1><p>Your words are kept as a draft. If you don't come back to it, it's saved for this day as it is.</p><div class="push"></div>${btn('keepWriting', 'Keep writing', 'main')}${btn('leaveJournal', 'Leave', 'plain')}`;
-  if (j.step === 'talk') return `${head}<h1>${j.check ? "What's behind it?" : esc(c.promptFor(j.d))}</h1><p class="heard" id="heard" aria-live="polite">${esc(j.heard) || '<span class="soft">Listening. Just start talking</span>'}</p>
+  if (j.step === 'talk') return `${head}${pick}<h1>${j.check ? "What's behind it?" : esc(c.promptFor(j.d))}</h1><p class="heard" id="heard" aria-live="polite">${esc(j.heard) || '<span class="soft">Listening. Just start talking</span>'}</p>
     <div class="wave" id="wave" aria-hidden="true">${'<i></i>'.repeat(25)}</div><p class="mono clock" id="clock">0:00</p>${btn('doneTalking', j.busy ? 'Tidying up' : 'Done talking', 'main tall', j.busy ? 'disabled' : '')}${btn('typeInstead', 'Type instead', 'plaintext center', j.busy ? 'disabled' : '')}`;
   const spoke = j.raw && j.tidy && j.raw !== j.tidy, empty = !j.text.trim();
-  return `${head}<h1>${spoke ? 'Tidied, still your words' : j.edit ? 'Edit this day' : esc(c.promptFor(j.d))}</h1>${j.note ? `<p class="soft" role="status">${esc(j.note)}</p>` : ''}
+  return `${head}${pick}<h1>${spoke ? 'Tidied, still your words' : j.edit ? 'Edit this day' : esc(c.promptFor(j.d))}</h1>${j.note ? `<p class="soft" role="status">${esc(j.note)}</p>` : ''}
     ${spoke ? seg('version', [['tidy', 'Tidied'], ['raw', 'What I said']], j.mode) : ''}
     <div class="paper"><textarea id="text" aria-label="Journal entry" placeholder="One line is enough">${esc(j.text)}</textarea>${btn('keepTalking', icon('mic', 22), 'round', 'aria-label="Add more by talking"')}</div>
     ${j.photo ? `<div class="picked"><img src="${esc(j.photoUrl)}" alt="Your picture">${btn('noPhoto', icon('x', 20), 'round', 'aria-label="Remove picture"')}</div>` : `<div class="two">${btn('gallery', `${icon('photo', 20)}Add a picture`, 'plain')}${btn('camera', `${icon('camera', 20)}Take one`, 'plain')}</div>`}
-    ${btn('saveEntry', j.edit ? 'Save changes' : before ? 'Save tonight' : `Save day ${c.dayNo(j.d)}`, 'main tall', empty ? 'disabled' : '')}`;
+    ${btn('saveEntry', j.edit ? 'Save changes' : j.d !== t ? `Save for ${c.fmt(j.d, { weekday: 'long' })}` : before ? 'Save tonight' : `Save day ${c.dayNo(j.d)}`, 'main tall', empty ? 'disabled' : '')}`;
 }
 
 let overKey = '';
@@ -487,14 +489,14 @@ async function talk() {
   const j = S.j;
   Object.assign(j, { step: 'talk', before: j.text, rawBefore: j.raw, heard: '', busy: false, note: '' });
   renderOver();
-  const from = Date.now(), bars = [...document.querySelectorAll('#wave i')], loud = Array(25).fill(0.1);
+  const from = Date.now(), loud = Array(25).fill(0.1);
   clearInterval(ticking);
   let level = 0;
   ticking = setInterval(() => {
     const s = Math.floor((Date.now() - from) / 1000);
     if ($('#clock')) $('#clock').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     loud.push(Math.max(0.08, level)); loud.shift();
-    bars.forEach((b, i) => { b.style.transform = `scaleY(${loud[i].toFixed(2)})`; });
+    document.querySelectorAll('#wave i').forEach((b, i) => { b.style.transform = `scaleY(${loud[i].toFixed(2)})`; });
   }, 90);
   try {
     await phone.listen({
@@ -562,7 +564,7 @@ async function saveEntry() {
   S.j = null;
   if (!j.edit) Object.assign(S, { tab: 'line', view: 'line' });
   db.welcomed = true;
-  await commit(j.edit ? 'Changes saved' : c.beforeLine(j.d) ? 'Tonight is written' : `Day ${c.dayNo(j.d)} is on the line`);
+  await commit(j.edit ? 'Changes saved' : c.beforeLine(j.d) ? (j.d === t ? 'Tonight is written' : `${c.fmt(j.d, { weekday: 'long' })} is written`) : `Day ${c.dayNo(j.d)} is on the line`);
   if (!j.edit && !localStorage.getItem('lh.asked')) { localStorage.setItem('lh.asked', '1'); if (await phone.askToNotify()) phone.schedule(db); }
 }
 
@@ -625,6 +627,7 @@ const on = {
   camera: () => $('#camera').click(),
   noPhoto: () => { S.j.photo = null; renderOver(); },
   saveEntry,
+  writeFor: ({ v }) => { S.j.d = v; if (S.j.text.trim()) keepDraft(); renderOver(); },
   closeJournal: () => {
     const j = S.j;
     if (j.check) {

@@ -17,6 +17,10 @@ assert.equal(c.quarterEnd('2027-Q1'), '2027-03-31');
 assert.equal(c.quarterEnd('2027-Q4'), '2027-12-31');
 assert.equal(c.isDay('2027-02-30'), false);
 
+// Yesterday stays open even when today's is the only entry, but not on an empty line
+{ const d = { ...c.EMPTY(), entries: entries('2027-03-18') }; const kinds = () => c.timeline(d, '2027-03-18').map((r) => r.kind);
+  assert.ok(kinds().includes('late')); d.entries = {}; assert.ok(!kinds().includes('late')); }
+
 // Streak: tonight still open, one day late allowed, two days late not
 assert.deepEqual(c.streak(entries('2027-03-16', '2027-03-17'), '2027-03-18'), { n: 2, late: false });
 assert.deepEqual(c.streak(entries('2027-03-16', '2027-03-17', '2027-03-18'), '2027-03-18'), { n: 3, late: false });

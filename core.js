@@ -126,7 +126,7 @@ export function timeline(db, t) {
   rows.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : rank[a.kind] - rank[b.kind] || (b.i ?? 0) - (a.i ?? 0)));
   const y = addDays(t, -1);
   // Only offer yesterday once the journal is in use.
-  const late = canWrite(db.entries, y, t) && Object.keys(db.entries).some((d) => d < y) ? [{ kind: 'late', d: y }] : [];
+  const late = canWrite(db.entries, y, t) && Object.keys(db.entries).length ? [{ kind: 'late', d: y }] : [];
   const side = db.goals.map((g) => ({ g, drift: drift(g, t) })).filter((x) => x.drift).map((x) => ({ kind: 'drift', d: t, ...x }));
   const plans = db.goals.filter((g) => !g.pruned && !isDone(g) && g.plan && g.plan >= t).sort((a, b) => (a.plan < b.plan ? -1 : 1)).map((g) => ({ kind: 'plan', d: t, g }));
   return [{ kind: 'today', d: t }, ...(checkDue(db, t) ? [{ kind: 'check', d: t }] : []), ...side, ...plans, ...late, ...rows];

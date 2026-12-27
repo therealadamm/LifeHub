@@ -22,7 +22,7 @@
 - The wheel sits next to the map in Goals. Once a month, seven quick questions ask how close each part of life is to where I want it. It shows what moved since last time, and a low part can become a goal in focus.
 - Projects reads versions and recent changes from GitHub.
 
-A day ends at 4am, so writing at half past midnight still counts for the day before. Yesterday can be filled in one day late.
+A day ends at 4am, so writing at half past midnight still counts for the day before. An entry is for today by default. If yesterday is still empty, a **Today / Yesterday** switch at the top of the journal saves it there instead.
 
 ### The monthly check-in
 
