@@ -5,6 +5,8 @@
 <p align="center">My journal, goals, friends and good memories on one line. An Android app for one person.</p>
 
 <p align="center">
+  <img src="screenshots/lock.png" width="170" alt="Lock screen drawn as a handheld pad with a thumbprint plate">
+  <img src="screenshots/door.png" width="170" alt="A glowing 3D doorway opening above the pad">
   <img src="screenshots/timeline.png" width="170" alt="Timeline with journal entries, a release and a goal branching off">
   <img src="screenshots/goals.png" width="170" alt="Goals drawn as a line map by category">
   <img src="screenshots/wheel.png" width="170" alt="A wheel with six parts of life scored out of 5, compared with last month">
@@ -24,6 +26,7 @@
 - The wheel sits next to the map in Goals. Once a month, seven quick questions ask how close each part of life is to where I want it. It shows what moved since last time, and a low part can become a goal in focus.
 - People puts me in the middle with friends slowly circling me. The longer since we last met, the further out they drift. Each one can have a photo.
 - Blessings keeps the good things that happened. Each one is a thread in a 3D tree, and newer years reach further out. Tapping the tree opens it full screen to spin, tilt and zoom, and tapping a light shows that blessing.
+- The lock screen is a handheld pad with a thumbprint plate. The right thumb opens a glowing doorway, and I walk through it into the app. Tapping skips the walk. It's off until I turn on **Settings > Lock with fingerprint**, and the phone's PIN works too.
 - Projects is a drawer of case files. Tapping a folder pulls it out and opens it, with the version, what's next and recent changes read from GitHub.
 
 A day ends at 4am, so writing at half past midnight still counts for the day before. An entry is for today by default. If yesterday is still empty, a **Today / Yesterday** switch at the top of the journal saves it there instead.
@@ -54,7 +57,7 @@ I write or say them myself. There's a switch, off by default, that offers one li
 
 ### Motion
 
-The timeline sways a little, friends circle, the tree turns and the files flick into place. It pauses when the app is in the background. **Settings > Gentle motion** turns it off, and it stays off when the phone is set to remove animations. The drawing code is in `motion.js`, with no 3D library.
+The timeline sways a little, friends circle, the tree turns, the files flick into place and the lock opens a door. It pauses when the app is in the background. **Settings > Gentle motion** turns it off, and it stays off when the phone is set to remove animations. The drawing code is in `motion.js`, with no 3D library.
 
 ### Drifting and pruning
 

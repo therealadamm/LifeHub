@@ -155,7 +155,7 @@ i.now::before { width: 10px; height: 10px; background: none; border: 2px solid v
 
 /* Welcome and lock */
 .gate { position: absolute; inset: 0; padding: calc(var(--top) + 24px) 24px calc(var(--bottom) + 24px); display: flex; flex-direction: column; justify-content: center; gap: 16px; }
-.gate h1 { font-size: 2.5rem; line-height: 1.1; } .gate p { color: var(--body); margin-bottom: 16px; } .seal { color: var(--amber); }
+.gate h1 { font-size: 2.5rem; line-height: 1.1; } .gate p { color: var(--body); margin-bottom: 16px; }
 .start { justify-content: flex-end; } .start svg { overflow: visible; position: absolute; left: 0; right: 0; top: calc(var(--top) + 40px); width: 100%; }
 .toast { position: fixed; z-index: 3; left: 12px; right: 12px; top: calc(var(--top) + 12px); max-width: 496px; margin: 0 auto; min-height: 56px; padding: 8px 8px 8px 20px; border-radius: 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--text); color: var(--ink); font-weight: 500; animation: drop .24s var(--ease); }
 .toast button { min-height: 44px; padding: 0 16px; font-weight: 600; color: #8F3C18; }
@@ -226,3 +226,31 @@ button.file:active { transform: none; } .file.up, button.file.up:active, .file:f
 .opening .scrim, .closing .scrim { animation: dim .3s ease-out; } .opening .folder { animation: pull .42s var(--ease) backwards; } .opening .cover { animation: flip .55s .3s cubic-bezier(.5,0,.2,1) backwards; } .opening .stamp.big { animation: thump .26s .84s cubic-bezier(.3,0,.2,1) backwards; } .opening .fileacts { animation: rise .3s .5s var(--ease) backwards; }
 .closing .folder, .closing .fileacts { transform: translateY(60vh) scale(.8); opacity: 0; transition: transform .26s cubic-bezier(.4,0,1,1), opacity .26s; } .closing .scrim { opacity: 0; transition: opacity .26s; animation: none; }
 @keyframes dim { from { opacity: 0; } } @keyframes pull { from { transform: translateY(46vh) rotateX(-28deg) scale(.82); } } @keyframes flip { from { transform: rotateY(0); visibility: visible; } 99% { visibility: visible; } } @keyframes thump { from { transform: rotate(-9deg) scale(2.3); opacity: 0; } }
+
+/* Locked: the pad, and the door it opens */
+.locked { align-items: center; gap: 24px; } .locked > .plain { max-width: 320px; }
+.slab { width: 100%; max-width: 320px; padding: 16px 16px 20px; border-radius: 32px; display: flex; flex-direction: column; align-items: center; gap: 16px; background: linear-gradient(#4A3725, #33261A); box-shadow: inset 0 2px 0 rgba(255,236,204,.24), inset 0 -4px 0 #20140C, 0 24px 48px rgba(10,6,3,.5); }
+.glass { width: 100%; padding: 20px; border-radius: 16px; background: #120C07; box-shadow: inset 0 0 0 2px #20140C, 0 1px 0 rgba(255,236,204,.16); } .gate .glass p { margin: 0; color: #FFB65C; } .gate .glass h1 { margin: 8px 0 16px; font-size: 1.75rem; }
+.glass svg { display: block; width: 100%; margin-bottom: 12px; overflow: visible; } .glass path { fill: none; stroke: var(--amber); stroke-width: 4; stroke-linecap: round; } .glass circle { fill: #120C07; stroke: #FFD08A; stroke-width: 3; }
+.plate { width: 120px; height: 144px; border-radius: 60px; display: grid; place-items: center; color: var(--amber); background: #20140C; box-shadow: inset 0 4px 8px rgba(0,0,0,.5), 0 0 0 4px #57432C; } .plate.on { background: var(--amber); color: var(--ink); }
+.gate .slab .soft { margin: 0; color: var(--body); text-align: center; }
+.wake .glass > * { animation: dim .4s .1s ease-out backwards; } .wake .glass path { stroke-dasharray: 270; animation: draw .6s .1s var(--ease) backwards; } @keyframes draw { from { stroke-dashoffset: 270; } }
+
+#door { position: fixed; inset: 0; z-index: 4; overflow: hidden; background: var(--bg); --w: 208px; --h: 368px; --deep: 720px; animation: arrive .35s 1.95s ease-out forwards; }
+#door .gate { max-width: 520px; margin: 0 auto; } #door .slab { animation: lower .5s .15s var(--ease) forwards, drop-pad .4s 1.15s ease-in forwards; } #door .plain { animation: gone .15s forwards; }
+.hall { position: absolute; inset: 0; perspective: 800px; perspective-origin: 50% 46%; }
+.walk { position: absolute; left: calc(50% - var(--w) / 2); top: calc(42% - var(--h) / 2); width: var(--w); height: var(--h); transform-style: preserve-3d; animation: unfold .75s .4s var(--ease) backwards, walk .9s 1.15s linear forwards; }
+.walk i { position: absolute; backface-visibility: hidden; }
+.walk .frame { inset: -6px; border: 8px solid #FFD08A; border-radius: 4px; }
+.walk .left, .walk .right { top: 0; width: var(--deep); height: 100%; } .walk .roof, .walk .floor { left: 0; width: 100%; height: var(--deep); }
+.walk .left { left: 0; transform-origin: 0 50%; transform: rotateY(90deg); background: repeating-linear-gradient(90deg, rgba(32,20,12,.28) 0 6px, transparent 6px 90px), linear-gradient(90deg, #C2521F, #F59A2E 45%, #FFE3B0); }
+.walk .right { right: 0; transform-origin: 100% 50%; transform: rotateY(-90deg); background: repeating-linear-gradient(-90deg, rgba(32,20,12,.28) 0 6px, transparent 6px 90px), linear-gradient(-90deg, #8F3A18, #E07C22 45%, #FFE3B0); }
+.walk .roof { top: 0; transform-origin: 50% 0; transform: rotateX(-90deg); background: linear-gradient(#7A2F17, #D9702A 45%, #FFE3B0); }
+.walk .floor { bottom: 0; transform-origin: 50% 100%; transform: rotateX(90deg); background: linear-gradient(0deg, #E88A2A, #FFC36B 45%, #FFF1D6); }
+.walk .end { inset: 0; transform: translateZ(calc(var(--deep) * -1)); background: #FFF1D6; }
+.walk .spill { left: 0; top: 100%; width: 100%; height: 260px; transform-origin: 50% 0; transform: rotateX(90deg); background: linear-gradient(rgba(245,154,46,.5), rgba(245,154,46,0)); }
+@keyframes lower { to { transform: translateY(62vh) scale(.8); } } @keyframes drop-pad { to { transform: translateY(110vh) scale(1); } } @keyframes gone { to { opacity: 0; } }
+/* A flat panel of light first; its depth grows once it turns to face me. No opacity here: it would flatten the 3D. */
+@keyframes unfold { from { transform: rotateY(-48deg) scale3d(.01, 0, .01); } 25% { transform: rotateY(-44deg) scale3d(.02, 1, .01); } 100% { transform: rotateY(-22deg) scale3d(1, 1, .01); } }
+@keyframes walk { from { transform: translateZ(0) rotateY(-22deg) scale3d(1, 1, .01); animation-timing-function: ease-in; } 15% { transform: translateZ(60px) rotateY(-11deg) scale3d(1, 1, .06); } 30% { transform: translateZ(180px) rotateY(-4deg) scale3d(1, 1, .4); } 50% { transform: translateZ(400px) rotateY(0) scale3d(1, 1, 1); } to { transform: translateZ(1270px) rotateY(0) scale3d(1, 1, 1); } }
+@keyframes arrive { to { opacity: 0; } }

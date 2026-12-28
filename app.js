@@ -329,12 +329,32 @@ function pickLight(id) {
   $('.treesay').innerHTML = `<p class="mono">From ${b.y}</p><h2>${esc(b.text)}</h2>`;
 }
 
+// ---- Locked: a handheld pad. The right thumb on its plate opens a door into the app. ----
+const PRINT = '<svg width="72" height="72" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M9 25a24 24 0 0 1 46 0M14 42V32a18 18 0 0 1 36 0v10M20 49V32a12 12 0 0 1 24 0v15M26 54V32a6 6 0 0 1 12 0v20M32 32v25"/></svg>';
+const lockScreen = (fresh) => `<main class="gate locked"><div class="slab ${fresh ? 'wake' : ''}">
+    <div class="glass"><p class="mono">${c.fmt(t, { weekday: 'long', day: 'numeric', month: 'long' })}</p><h1>LifeHub is locked</h1><svg viewBox="0 0 240 40" aria-hidden="true"><path d="M0 20C40 20 40 6 80 6S120 34 160 34 200 20 240 20"/><circle cx="80" cy="6" r="5"/><circle cx="160" cy="34" r="5"/></svg><p class="mono">${c.dayLabel(t)}</p></div>
+    ${btn('unlock', PRINT, `plate ${asking ? 'on' : ''}`, 'aria-label="Unlock with your fingerprint"')}<p class="soft" id="padsay" role="status">Touch to open the door</p></div>${db.entries[t] ? '' : btn('write', 'Just write tonight', 'plain', `data-d="${t}"`)}</main>`;
+// The app is already drawn underneath by the time this plays. A tap skips it.
+function walkThrough(gate) {
+  const door = document.createElement('div');
+  door.id = 'door';
+  door.ariaHidden = 'true';
+  gate.inert = true;
+  $('h1', gate).textContent = 'The door is open';
+  $('#padsay', gate).textContent = '';
+  door.append(gate);
+  door.insertAdjacentHTML('beforeend', '<div class="hall"><div class="walk"><i class="spill"></i><i class="end"></i><i class="left"></i><i class="right"></i><i class="roof"></i><i class="floor"></i><i class="frame"></i></div></div>');
+  document.body.append(door);
+  door.onclick = () => door.remove();
+  setTimeout(() => door.remove(), 2300); // matches the end of `arrive` in styles.css
+}
+
 const TABS = [['line', 'Timeline'], ['goals', 'Goals'], ['people', 'People'], ['bless', 'Blessings'], ['projects', 'Projects']];
 function render() {
   if (broken) return;
   const base = $('#base'), key = S.locked ? 'lock' : db.welcomed ? S.tab + S.view + S.goals : 'hello', same = base.dataset.key === key, top = $('#scroll')?.scrollTop ?? 0;
   base.dataset.key = key;
-  if (S.locked) base.innerHTML = `<main class="gate"><span class="seal">${icon('lock', 40)}</span><h1>LifeHub is locked</h1>${btn('unlock', 'Unlock', 'main')}${db.entries[t] ? '' : btn('write', 'Just write tonight', 'plain', `data-d="${t}"`)}</main>`;
+  if (S.locked) base.innerHTML = lockScreen(!same);
   else if (!db.welcomed) base.innerHTML = `<main class="gate start"><svg viewBox="0 0 390 300" aria-hidden="true"><g fill="none" stroke-width="30"><path d="M-40 280C190 280 160 60 430 60" stroke="#F59A2E"/><path d="M-40 310C190 310 160 90 430 90" stroke="#B9471F"/><path d="M-40 340C190 340 160 120 430 120" stroke="#7A2F17"/></g></svg><h1>One line for your whole year</h1><p>Your journal, goals and people, kept on this phone only.</p>${btn('begin', 'Start my line', 'main')}${btn('restore', 'I have a LifeHub file', 'plain')}</main>`;
   else base.innerHTML = `${{ line: lineScreen, goals: goalsScreen, people: peopleScreen, bless: blessScreen, projects: projectsScreen }[S.tab]()}<div class="fade ${S.tab === 'line' && S.view !== 'year' ? 'tall' : ''}"></div>
     <nav aria-label="Main">${TABS.map(([id, l]) => btn('tab', `${icon(id)}<span>${l}</span>`, '', `data-v="${id}" ${S.tab === id ? 'aria-current="page"' : ''}`)).join('')}</nav>`;
@@ -516,7 +536,7 @@ const sheetBody = {
       ${btn('toggleRemind', `<span class="grow">Nightly reminder</span><i class="switch ${s.remind ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${s.remind}"`)}
       ${s.remind ? `<label class="field">Remind me at<input id="time" type="time" value="${esc(s.time)}"></label>` : ''}
       ${btn('toggleLock', `<span class="grow">Lock with fingerprint<span class="soft">Writing tonight still works without it</span></span><i class="switch ${s.lock ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${s.lock}"`)}
-      ${btn('toggleMotion', `<span class="grow">Gentle motion<span class="soft">The line sways, friends circle, the tree turns</span></span><i class="switch ${s.motion !== false ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${s.motion !== false}"`)}
+      ${btn('toggleMotion', `<span class="grow">Gentle motion<span class="soft">The line sways, friends circle, the tree turns, the lock opens a door</span></span><i class="switch ${s.motion !== false ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${s.motion !== false}"`)}
       <p class="label">I talk in</p><div class="chips">${[['en-US', 'English'], ['ms-MY', 'Malay']].map(([v, l]) => btn('lang', l, 'chip', `data-v="${v}" aria-pressed="${s.lang === v}"`)).join('')}</div>
       <label class="field">Gemini key for a better tidy-up (optional)<input id="key" type="password" value="${esc(phone.aiKey())}" autocomplete="off" spellcheck="false"></label>
       <p class="soft small">Without a key, tidying happens on this phone. With one, what you say in the journal and check-ins is sent to Google, and on its free plan Google may use them to improve its products.</p>
@@ -1088,9 +1108,25 @@ function back() {
   if (!S.locked && S.tab !== 'line') { on.tab({ v: 'line' }); return true; }
   return false;
 }
+let asking = false;
 async function unlock() {
-  try { await phone.unlock(); S.locked = false; render(); } catch { /* stays locked; the button is still there */ }
+  if (asking || !S.locked) return;
+  asking = true;
+  $('.plate')?.classList.add('on');
+  if ($('#padsay')) $('#padsay').textContent = 'Checking your thumbprint';
+  try { await phone.unlock(); } catch {
+    $('.plate')?.classList.remove('on');
+    if ($('#padsay')) $('#padsay').textContent = 'Still locked. Touch to try again';
+    return;
+  } finally { asking = false; }
+  const gate = $('.gate.locked');
+  S.locked = false;
+  left = 0; // typing the PIN hides the app, and that must not lock it again
+  if (gate && !S.j && move.moving()) walkThrough(gate);
+  render();
 }
+// Lets the pad be seen for a moment before Android's own fingerprint sheet slides over it.
+const askSoon = () => setTimeout(() => { if (!S.j && !document.hidden) unlock(); }, 700);
 
 // ---- Coming back to the app ----
 let left = 0;
@@ -1098,7 +1134,7 @@ document.addEventListener('visibilitychange', () => {
   if (!db || broken) return;
   if (document.hidden) { left = Date.now(); return; }
   t = c.today();
-  if (db.settings.lock && left && Date.now() - left > 60000 && !S.locked) { S.locked = true; S.sheet = null; S.full = false; S.file = null; if (S.j?.check) { if (S.j.step === 'talk') on.closeJournal(); S.j = null; } if (S.j?.edit) S.j = null; render(); if (!S.j) unlock(); return; }
+  if (db.settings.lock && left && Date.now() - left > 60000 && !S.locked) { S.locked = true; S.sheet = null; S.full = false; S.file = null; if (S.j?.check) { if (S.j.step === 'talk') on.closeJournal(); S.j = null; } if (S.j?.edit) S.j = null; render(); askSoon(); return; }
   refreshNudge();
   if (!S.j && !S.sheet) render();
   phone.schedule(db).catch(() => {});
@@ -1120,7 +1156,7 @@ try {
   }).then(() => phone.schedule(db)).catch(() => {});
   phone.updateWidget(db);
   if ((await phone.launchedFor()) === 'talk') openJournal(t);
-  else if (S.locked && !S.j) unlock();
+  else if (S.locked) askSoon();
   readGithub();
 } catch (e) {
   broken = true;
