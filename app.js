@@ -331,9 +331,9 @@ function pickLight(id) {
 
 // ---- Locked: a handheld pad. The right thumb on its plate opens a door into the app. ----
 const PRINT = '<svg width="72" height="72" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M9 25a24 24 0 0 1 46 0M14 42V32a18 18 0 0 1 36 0v10M20 49V32a12 12 0 0 1 24 0v15M26 54V32a6 6 0 0 1 12 0v20M32 32v25"/></svg>';
-const lockScreen = (fresh) => `<main class="gate locked"><div class="slab ${fresh ? 'wake' : ''}">
-    <div class="glass"><p class="mono">${c.fmt(t, { weekday: 'long', day: 'numeric', month: 'long' })}</p><h1>LifeHub is locked</h1><svg viewBox="0 0 240 40" aria-hidden="true"><path d="M0 20C40 20 40 6 80 6S120 34 160 34 200 20 240 20"/><circle cx="80" cy="6" r="5"/><circle cx="160" cy="34" r="5"/></svg><p class="mono">${c.dayLabel(t)}</p></div>
-    ${btn('unlock', PRINT, `plate ${asking ? 'on' : ''}`, 'aria-label="Unlock with your fingerprint"')}<p class="soft" id="padsay" role="status">Touch to open the door</p></div>${db.entries[t] ? '' : btn('write', 'Just write tonight', 'plain', `data-d="${t}"`)}</main>`;
+const lockScreen = (fresh) => `<main class="gate locked"><div class="slab ${fresh ? 'wake' : ''}"><div class="glass">
+    <div class="readout"><p class="mono">${c.fmt(t, { weekday: 'long', day: 'numeric', month: 'short' })}</p><h1>LifeHub is locked</h1><svg viewBox="0 0 240 40" aria-hidden="true"><path d="M0 20C40 20 40 6 80 6S120 34 160 34 200 20 240 20"/><circle cx="80" cy="6" r="5"/><circle cx="160" cy="34" r="5"/></svg><p class="mono">${c.dayLabel(t)}</p></div>
+    ${btn('unlock', PRINT, `plate ${asking ? 'on' : ''}`, 'aria-label="Unlock with your fingerprint"')}<p class="mono" id="padsay" role="status">Touch to open the door</p></div></div>${db.entries[t] ? '' : btn('write', 'Just write tonight', 'plain', `data-d="${t}"`)}</main>`;
 // The app is already drawn underneath by the time this plays. A tap skips it.
 function walkThrough(gate) {
   const door = document.createElement('div');
@@ -341,7 +341,7 @@ function walkThrough(gate) {
   door.ariaHidden = 'true';
   gate.inert = true;
   $('h1', gate).textContent = 'The door is open';
-  $('#padsay', gate).textContent = '';
+  $('#padsay', gate).textContent = 'Walk through';
   door.append(gate);
   door.insertAdjacentHTML('beforeend', '<div class="hall"><div class="walk"><i class="spill"></i><i class="end"></i><i class="left"></i><i class="right"></i><i class="roof"></i><i class="floor"></i><i class="frame"></i></div></div>');
   document.body.append(door);
