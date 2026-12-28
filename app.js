@@ -343,10 +343,10 @@ function walkThrough(gate) {
   $('h1', gate).textContent = 'The door is open';
   $('#padsay', gate).textContent = 'Walk through';
   door.append(gate);
-  door.insertAdjacentHTML('beforeend', '<div class="hall"><div class="walk"><i class="spill"></i><i class="end"></i><i class="left"></i><i class="right"></i><i class="roof"></i><i class="floor"></i><i class="frame"></i></div></div>');
+  door.insertAdjacentHTML('beforeend', '<i class="smoke"></i><i class="halo"></i><i class="pane"></i>');
   document.body.append(door);
   door.onclick = () => door.remove();
-  setTimeout(() => door.remove(), 2300); // matches the end of `arrive` in styles.css
+  setTimeout(() => door.remove(), 2450); // matches `doorway` in styles.css
 }
 
 const TABS = [['line', 'Timeline'], ['goals', 'Goals'], ['people', 'People'], ['bless', 'Blessings'], ['projects', 'Projects']];

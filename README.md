@@ -6,7 +6,7 @@
 
 <p align="center">
   <img src="screenshots/lock.png" width="170" alt="Lock screen drawn as a handheld pad with a thumbprint plate">
-  <img src="screenshots/door.png" width="170" alt="A glowing 3D doorway opening above the pad">
+  <img src="screenshots/door.png" width="170" alt="A doorway of amber light standing in smoke above the pad">
   <img src="screenshots/timeline.png" width="170" alt="Timeline with journal entries, a release and a goal branching off">
   <img src="screenshots/goals.png" width="170" alt="Goals drawn as a line map by category">
   <img src="screenshots/wheel.png" width="170" alt="A wheel with six parts of life scored out of 5, compared with last month">
@@ -26,7 +26,7 @@
 - The wheel sits next to the map in Goals. Once a month, seven quick questions ask how close each part of life is to where I want it. It shows what moved since last time, and a low part can become a goal in focus.
 - People puts me in the middle with friends slowly circling me. The longer since we last met, the further out they drift. Each one can have a photo.
 - Blessings keeps the good things that happened. Each one is a thread in a 3D tree, and newer years reach further out. Tapping the tree opens it full screen to spin, tilt and zoom, and tapping a light shows that blessing.
-- The lock screen is a wide handheld pad with a thumbprint on the right of its screen. The right thumb opens a glowing doorway, and I walk through it into the app. Tapping skips the walk. It's off until I turn on **Settings > Lock with fingerprint**, and the phone's PIN works too.
+- The lock screen is a wide handheld pad with a thumbprint on the right of its screen. The right thumb lights a spark that stretches into a glowing doorway. I walk through it into the app, and it shuts behind me, back down to a spark. Tapping skips the walk. It's off until I turn on **Settings > Lock with fingerprint**, and the phone's PIN works too.
 - Projects is a drawer of case files. Tapping a folder pulls it out and opens it, with the version, what's next and recent changes read from GitHub.
 
 A day ends at 4am, so writing at half past midnight still counts for the day before. An entry is for today by default. If yesterday is still empty, a **Today / Yesterday** switch at the top of the journal saves it there instead.
