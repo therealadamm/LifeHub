@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as c from './core.js';
+import { turn } from './swipe.js';
 
 process.env.TZ = 'Asia/Kuala_Lumpur'; // the build server runs on UTC
 
@@ -156,5 +157,11 @@ assert.deepEqual(c.merge(c.EMPTY(), { app: 'LifeHub', entries: {}, checks: { '20
   assert.equal(c.gladLine('Work was long. We laughed so much at dinner. Slept.'), 'We laughed so much at dinner');
   assert.equal(c.gladLine('Work was long. Slept late again.'), '');
 }
+
+assert.equal(turn(-120, 0, 390), 1); // a long drag left opens the next tab
+assert.equal(turn(120, 0, 390), -1);
+assert.equal(turn(-40, -0.6, 390), 1); // a quick flick is enough
+assert.equal(turn(-40, 0, 390), 0);
+assert.equal(turn(-60, 0.6, 390), 0); // pulled back before letting go
 
 console.log('All tests passed');

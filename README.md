@@ -55,6 +55,10 @@ The idea comes from the wheel of life exercise, in the version Ali Abdaal uses.
 
 I write or say them myself. There's a switch, off by default, that offers one line from a journal entry after I save it. That check looks for words like "laughed" or "grateful" on the phone, and nothing is added until I tap **Keep it**. One blessing shows on the timeline each day.
 
+### Getting around
+
+Swipe left or right anywhere on a page to open the tab next to it, or tap the tab. A sideways drag on the blessings tree still turns the tree, and the rows of months and years still scroll.
+
 ### Motion
 
 The timeline sways a little, friends circle, the tree turns, the files flick into place and the lock opens a door. It pauses when the app is in the background. **Settings > Gentle motion** turns it off, and it stays off when the phone is set to remove animations. The drawing code is in `motion.js`, with no 3D library.
@@ -125,5 +129,6 @@ Go to **Actions > Android APK > Run workflow**. When it finishes, `LifeHub.apk` 
 | `store.js` | Saving, photos and backups |
 | `phone.js` | Voice, lock, widget, reminders, GitHub, Gemini |
 | `app.js`, `styles.css` | Screens |
+| `swipe.js` | Swiping between tabs |
 | `native/` | Android code for voice, lock and the widget. `patch.mjs` adds it to the project Capacitor creates |
-| `test.mjs` | Tests for `core.js`: `node test.mjs` |
+| `test.mjs` | Tests for `core.js` and the swipe: `node test.mjs` |

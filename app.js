@@ -2,6 +2,7 @@ import * as c from './core.js';
 import * as store from './store.js';
 import * as phone from './phone.js';
 import * as move from './motion.js';
+import { swipe } from './swipe.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]));
@@ -1045,6 +1046,7 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (el && !el.disabled) on[el.dataset.act]?.({ ...el.dataset });
 });
+swipe({ page: '#scroll', skip: 'input:focus, textarea:focus, canvas, .months-row, .years', parts: () => document.querySelectorAll('#scroll'), still: () => !move.moving() });
 document.addEventListener('input', (e) => {
   const { id, value } = e.target, f = e.target.dataset.f;
   if (f) { form()[f] = value; }

@@ -28,7 +28,7 @@ jobs:
       - name: Collect the app's files
         run: |
           mkdir -p www
-          cp -r index.html styles.css app.js core.js store.js phone.js motion.js icon.png fonts www/
+          cp -r index.html styles.css app.js core.js store.js phone.js motion.js swipe.js icon.png fonts www/
 
       - name: Create the Android project
         run: |

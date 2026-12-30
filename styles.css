@@ -27,7 +27,7 @@ button:disabled { opacity: .5; }
 .grow { flex: 1; min-width: 0; } .between { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .clip { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 
-.scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding: calc(var(--top) + 20px) 20px calc(var(--bottom) + 120px); scrollbar-width: none; }
+.scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; touch-action: pan-y pinch-zoom; padding: calc(var(--top) + 20px) 20px calc(var(--bottom) + 120px); scrollbar-width: none; }
 .scroll::-webkit-scrollbar, .sheet::-webkit-scrollbar, .heard::-webkit-scrollbar { display: none; }
 .top { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
 .pair { display: flex; gap: 8px; }
