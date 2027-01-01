@@ -7,8 +7,9 @@
 <p align="center">
   <img src="screenshots/lock.png" width="170" alt="Lock screen drawn as a handheld pad with a thumbprint plate">
   <img src="screenshots/door.png" width="170" alt="A doorway of amber light standing in smoke above the pad">
-  <img src="screenshots/timeline.png" width="170" alt="Timeline with journal entries, a release and a goal branching off">
-  <img src="screenshots/goals.png" width="170" alt="Goals drawn as a line map by category">
+  <img src="screenshots/timeline.png" width="170" alt="Goals as glowing threads running left to right, with one branching off in red">
+  <img src="screenshots/goals.png" width="170" alt="Goals in colour blocks: daily, weekly, monthly and anytime">
+  <img src="screenshots/movies.png" width="170" alt="An old monitor playing a movie from a shelf of tapes">
   <img src="screenshots/wheel.png" width="170" alt="A wheel with six parts of life scored out of 5, compared with last month">
   <img src="screenshots/people.png" width="170" alt="Friends circling around me, further out the longer it has been since we met">
   <img src="screenshots/blessings.png" width="170" alt="A 3D tree of light with one thread for each blessing">
@@ -20,14 +21,15 @@
 
 ## What it does
 
-- The timeline puts every journal entry, goal log and app release on one line, newest first. A goal that goes quiet branches off it.
+- The timeline runs left to right. Every goal is a few glowing threads in one bundle, and a goal I neglect turns red and branches off. Sliding sideways moves through the days, with that day's journal underneath.
 - For the journal, I tap the mic, talk for a minute, and it gets tidied up. Typing and adding a picture work too. There's a nightly reminder and a home screen widget.
-- Goals are a line map. Each category is a branch, the most important goal is its first stop, and up to three can be in focus until the quarter ends.
+- Goals are daily, weekly, monthly or anytime, and the **Log** is where I tick them. The **Map** shows them by category, with the most important first and up to three in focus until the quarter ends.
 - The wheel sits next to the map in Goals. Once a month, seven quick questions ask how close each part of life is to where I want it. It shows what moved since last time, and a low part can become a goal in focus.
 - People puts me in the middle with friends slowly circling me. The longer since we last met, the further out they drift. Each one can have a photo.
 - Blessings keeps the good things that happened. Each one is a thread in a 3D tree, and newer years reach further out. Tapping the tree opens it full screen to spin, tilt and zoom, and tapping a light shows that blessing.
 - The lock screen is a wide handheld pad with a thumbprint on the right of its screen. The right thumb lights a spark that stretches into a glowing doorway. I walk through it into the app, and it shuts behind me, back down to a spark. Tapping skips the walk. It's off until I turn on **Settings > Lock with fingerprint**, and the phone's PIN works too.
-- Projects is a drawer of case files. Tapping a folder pulls it out and opens it, with the version, what's next and recent changes read from GitHub.
+- Movies keeps every film I watch as a tape. Tapping one slides it into an old monitor, which plays the poster, my rating and my one line about it.
+- Projects is a drawer of case files, opened from **Settings > Projects**. It reads the version and recent changes from GitHub.
 
 A day ends at 4am, so writing at half past midnight still counts for the day before. An entry is for today by default. If yesterday is still empty, a **Today / Yesterday** switch at the top of the journal saves it there instead.
 
@@ -53,7 +55,7 @@ The idea comes from the wheel of life exercise, in the version Ali Abdaal uses.
 
 ### Blessings
 
-I write or say them myself. There's a switch, off by default, that offers one line from a journal entry after I save it. That check looks for words like "laughed" or "grateful" on the phone, and nothing is added until I tap **Keep it**. One blessing shows on the timeline each day.
+I write or say them myself. There's a switch, off by default, that offers one line from a journal entry after I save it. That check looks for words like "laughed" or "grateful" on the phone, and nothing is added until I tap **Keep it**. One blessing shows on the timeline every Sunday.
 
 ### Getting around
 
@@ -61,19 +63,32 @@ Swipe left or right anywhere on a page to open the tab next to it, or tap the ta
 
 ### Motion
 
-The timeline sways a little, friends circle, the tree turns, the files flick into place and the lock opens a door. It pauses when the app is in the background. **Settings > Gentle motion** turns it off, and it stays off when the phone is set to remove animations. The drawing code is in `motion.js`, with no 3D library.
+The timeline glows and moves, more so when goals have branched off. Friends circle, the tree turns, the files flick into place, tapes fly into the monitor and the lock opens a door. It pauses when the app is in the background. **Settings > Gentle motion** turns it off, and it stays off when the phone is set to remove animations. The drawing code is in `monitor.js` and `motion.js`, with no 3D library.
+
+### How often
+
+A goal branches off when a whole turn goes by with nothing logged.
+
+| | Branches off after |
+|---|---|
+| Daily | Three missed days in a row |
+| Weekly | A whole Monday to Sunday with none |
+| Monthly | A whole calendar month with none |
+| Anytime | Never |
+
+Weekly and monthly goals can have a number of times to aim for. Doing fewer keeps the goal on the line, and doing more counts as extra. Daily goals ask on the timeline every day, the others only when time is running out.
 
 ### Drifting and pruning
 
 | | What it means | Who decides |
 |---|---|---|
-| Drifting | Nothing was logged for longer than the goal allows: 1 week, 2 weeks, 1 month (35 days) or never | The app |
+| Drifting | A whole turn went by with nothing logged, so the goal branched off | The app |
 | Planned | A day has been picked. If that day passes with nothing logged, it drifts again | Me |
 | Pruned | Dropped on purpose, with a reason. The history stays and it can come back | Me, never the app |
 
 ## Where the data lives
 
-Entries, goals, check-ins, friends, blessings and photos stay on the phone and never go into this repo. A copy goes to `Documents/LifeHub` after every change, and that copy is not encrypted. The app talks to GitHub for public project info and, only if you add a Gemini key in Settings, to Google for the tidy-up. Voice typing uses the phone's own speech service.
+Entries, goals, check-ins, friends, blessings, movies and photos stay on the phone and never go into this repo. A copy goes to `Documents/LifeHub` after every change, and that copy is not encrypted. The app talks to GitHub for public project info, to Wikipedia for movie posters (it sends the title I search for) and, only if you add a Gemini key in Settings, to Google for the tidy-up. Voice typing uses the phone's own speech service.
 
 ## Make your own copy
 
@@ -125,10 +140,11 @@ Go to **Actions > Android APK > Run workflow**. When it finishes, `LifeHub.apk` 
 
 | File | What it does |
 |---|---|
-| `core.js` | The rules: days, streaks, drifting, check-ins, the timeline, tidying, reading backup files |
+| `core.js` | The rules: days, streaks, drifting, check-ins, paragraphs, movies, tidying, reading backup files |
 | `store.js` | Saving, photos and backups |
 | `phone.js` | Voice, lock, widget, reminders, GitHub, Gemini |
 | `app.js`, `styles.css` | Screens |
+| `monitor.js` | Drawing the glowing timeline, and the static on the movie screen |
 | `swipe.js` | Swiping between tabs |
 | `native/` | Android code for voice, lock and the widget. `patch.mjs` adds it to the project Capacitor creates |
 | `test.mjs` | Tests for `core.js` and the swipe: `node test.mjs` |

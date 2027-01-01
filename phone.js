@@ -113,6 +113,22 @@ export async function readRepo(repo) {
   };
 }
 
+// ---- Posters: Wikipedia's film articles, no login. Only the title typed in the search box is sent. ----
+export async function findFilms(q) {
+  const ask = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', origin: '*', generator: 'search', gsrsearch: `${q} film`, gsrlimit: '12', prop: 'pageimages|description', piprop: 'thumbnail', pithumbsize: '500', pilimit: '12', pilicense: 'any' });
+  const r = await fetch(`https://en.wikipedia.org/w/api.php?${ask}`, { signal: AbortSignal.timeout(12000) });
+  if (!r.ok) throw new Error('Wikipedia had a problem');
+  const pages = (await r.json()).query?.pages ?? [];
+  return pages.sort((a, b) => a.index - b.index).filter((p) => /\b(film|movie|anime|series|documentary)\b/i.test(p.description ?? '') && !/^(list of|film series)|\b(film series|franchise|actor|actress|director|soundtrack|character|festival|award)\b/i.test(`${p.title} ${p.description}`))
+    .map((p) => ({ title: p.title.replace(/ \((?:[^)]*\b)?(?:film|movie)\)$/i, ''), year: Number(p.description.match(/\b(18|19|20)\d\d\b/)?.[0]) || null, poster: p.thumbnail?.source ?? '' })).slice(0, 6);
+}
+export async function getPoster(url) {
+  if (!url.startsWith('https://upload.wikimedia.org/')) throw new Error('Not a poster');
+  const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error('No poster');
+  return r.blob();
+}
+
 // ---- Optional AI tidy with the user's own free Gemini key. The key stays on this phone and out of backups. ----
 export const aiKey = () => localStorage.getItem('lh.gemini') ?? '';
 export const setAiKey = (k) => (k.trim() ? localStorage.setItem('lh.gemini', k.trim()) : localStorage.removeItem('lh.gemini'));

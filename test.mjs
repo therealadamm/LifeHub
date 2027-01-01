@@ -5,7 +5,7 @@ import { turn } from './swipe.js';
 process.env.TZ = 'Asia/Kuala_Lumpur'; // the build server runs on UTC
 
 const entries = (...days) => Object.fromEntries(days.map((d) => [d, { text: 'x', at: 1 }]));
-const goal = (o) => c.cleanGoal({ id: 'g', title: 'Swim', rhythm: 14, start: '2027-01-01', ...o });
+const goal = (o) => c.cleanGoal({ id: 'g', title: 'Swim', every: 'week', start: '2027-01-01', ...o });
 
 // Days
 assert.equal(c.today(new Date(2027, 2, 19, 0, 30)), '2027-03-18', 'after midnight still counts as tonight');
@@ -19,7 +19,7 @@ assert.equal(c.quarterEnd('2027-Q4'), '2027-12-31');
 assert.equal(c.isDay('2027-02-30'), false);
 
 // Yesterday stays open even when today's is the only entry, but not on an empty line
-{ const d = { ...c.EMPTY(), entries: entries('2027-03-18') }; const kinds = () => c.timeline(d, '2027-03-18').map((r) => r.kind);
+{ const d = { ...c.EMPTY(), entries: entries('2027-03-18') }; const kinds = () => c.todayCards(d, '2027-03-18').map((r) => r.kind);
   assert.ok(kinds().includes('late')); d.entries = {}; assert.ok(!kinds().includes('late')); }
 
 // Streak: tonight still open, one day late allowed, two days late not
@@ -35,26 +35,71 @@ assert.deepEqual([y.written, y.missed, y.left], [3, 1, 361]);
 assert.equal(c.yearStats({}, 2027, '2026-12-26').left, 365);
 assert.equal(c.yearStats(entries('2027-12-31'), 2027, '2027-12-31').left, 0);
 
-// Drifting
-assert.equal(c.drift(goal({ logs: [{ d: '2027-03-05' }] }), '2027-03-18'), null, '13 quiet days is fine for a weekly goal');
-assert.equal(c.drift(goal({ logs: [{ d: '2027-03-04' }] }), '2027-03-18').quiet, 14);
-assert.equal(c.drift(goal({ logs: [] }), '2026-12-30'), null, 'nothing drifts before the line starts');
-assert.equal(c.drift(goal({ logs: [] }), '2027-01-15').moved, false);
-assert.equal(c.drift(goal({ rhythm: 0 }), '2027-12-30'), null, 'any time never drifts');
-assert.equal(c.drift(goal({ pruned: { d: '2027-02-01', why: '' } }), '2027-12-30'), null);
-assert.equal(c.drift(goal({ target: 1, logs: [{ d: '2027-01-01' }] }), '2027-12-30'), null, 'finished goals never drift');
-assert.equal(c.drift(goal({ plan: '2027-03-20' }), '2027-03-20'), null);
-assert.ok(c.drift(goal({ plan: '2027-03-20' }), '2027-03-21'), 'a missed plan drifts again');
-assert.equal(c.drift(goal({ revived: '2027-03-10' }), '2027-03-18'), null, 'bringing a goal back restarts the clock');
+// Turns: a goal branches off when a whole one goes by with nothing logged. 2027-03-18 is a Thursday.
+const d = (...days) => days.map((x) => ({ d: x, n: '' })), off = (o, t) => !!c.drift(goal(o), t);
+assert.ok(!off({ every: 'day', logs: d('2027-03-15') }, '2027-03-18') && off({ every: 'day', logs: d('2027-03-15') }, '2027-03-19'), 'daily: off after the third missed day');
+assert.ok(!off({ every: 'day', start: '2027-03-16' }, '2027-03-18') && off({ every: 'day', start: '2027-03-16' }, '2027-03-19'));
+assert.ok(!off({ every: 'week', logs: d('2027-03-08') }, '2027-03-21') && off({ every: 'week', logs: d('2027-03-08') }, '2027-03-22'), 'weekly: a whole Monday to Sunday');
+assert.ok(!off({ every: 'week', start: '2027-03-17' }, '2027-03-28') && off({ every: 'week', start: '2027-03-17' }, '2027-03-29'), 'a goal made midweek gets its first full week');
+assert.ok(!off({ every: 'month', logs: d('2027-01-01') }, '2027-02-28') && off({ every: 'month', logs: d('2027-01-01') }, '2027-03-01'), 'monthly: a whole calendar month');
+assert.ok(!off({ every: 'none' }, '2027-12-30'), 'anytime never branches off');
+assert.equal(c.drift(goal({ every: 'week', logs: [] }), '2026-12-30'), null, 'nothing drifts before the line starts');
+assert.equal(c.drift(goal({ every: 'week', start: '2027-02-01' }), '2027-03-18').moved, false);
+assert.ok(!off({ every: 'day', pruned: { d: '2027-02-01', why: '' } }, '2027-12-30'));
+assert.ok(!off({ every: 'week', target: 1, logs: d('2027-01-01') }, '2027-12-30'), 'finished goals never drift');
+assert.ok(!off({ every: 'day', plan: '2027-03-20' }, '2027-03-20') && off({ every: 'day', plan: '2027-03-20' }, '2027-03-21'), 'a missed plan drifts again');
+assert.ok(!off({ every: 'week', revived: '2027-03-10' }, '2027-03-18'), 'bringing a goal back restarts the clock');
+const turnAt = (o, t) => { const { n, left, due } = c.turnOf(goal(o), t); return [n, left, due]; };
+assert.deepEqual(turnAt({ every: 'week', times: 3, logs: d('2027-03-15', '2027-03-16') }, '2027-03-19'), [2, 2, false]);
+assert.deepEqual(turnAt({ every: 'week', times: 3, logs: d('2027-03-15', '2027-03-16') }, '2027-03-20'), [2, 1, true], 'weekly shows up when time is running out');
+assert.deepEqual(turnAt({ every: 'month', times: 1, logs: d('2027-03-02', '2027-03-09', '2027-03-17') }, '2027-03-30'), [3, 1, false], 'more than planned is fine');
+assert.deepEqual(turnAt({ every: 'month', times: 2, logs: d('2027-03-02') }, '2027-03-25'), [1, 6, true]);
+assert.deepEqual(turnAt({ every: 'day' , logs: d('2027-03-17') }, '2027-03-18'), [0, 0, true]);
+assert.deepEqual(c.branches(goal({ every: 'week', logs: d('2027-01-05', '2027-02-10', '2027-02-17') }), '2027-03-18'), [{ a: '2027-01-05', b: '2027-02-10' }, { a: '2027-02-17', b: null }]);
+
+// Goals from the version before turns: the number of quiet days becomes a turn, and nothing else changes
+const was = (title, rhythm, o) => { const g = { id: 'x', title, unit: 'times', rhythm, logs: d('2027-01-02'), ...o }, [n] = c.upgrade({ goals: [structuredClone(g)] }).goals; assert.deepEqual([n.title, n.logs], [g.title, g.logs]); return [n.every, n.times]; };
+assert.deepEqual(was('Write on Medium', 14), ['week', 1]);
+assert.deepEqual(was('Work out 3x/week', 7), ['week', 3]);
+assert.deepEqual(was('Meet one friend a month', 35), ['month', 1]);
+assert.deepEqual(was('Meet one friend a month', 14), ['month', 1]);
+assert.deepEqual(was('Read the Quran every day', 7), ['day', 1]);
+assert.deepEqual(was('Get a credit card', 0), ['none', 1]);
+assert.deepEqual(was('Pass HCIA Transmission', 14), ['none', 1], 'HCIA has no timer');
+assert.deepEqual(was('Swim', 35, { every: 'day', times: 1 }), ['day', 1], 'a choice already made is never changed');
+assert.deepEqual([c.cleanGoal({ title: 'x', every: 'toString' }).every, c.cleanGoal({ title: 'x', every: 'week', times: 99 }).times], ['none', 7]);
 assert.equal(c.nextSaturday('2027-03-18'), '2027-03-20');
 assert.equal(c.nextSaturday('2027-03-20'), '2027-03-27');
 
-// Timeline
+// Today and past days. App releases are kept but never shown on the line.
 const db = c.EMPTY();
 db.entries = entries('2027-03-16', '2027-03-18');
-db.goals = [goal({ logs: [{ d: '2027-02-25' }] })];
+db.goals = [goal({ every: 'week', logs: d('2027-02-25') }), goal({ id: 'q', title: 'Read', every: 'day', logs: d('2027-03-17', '2027-03-16') })];
 c.addReleases(db.events, 'n', 'Notes', [{ at: '2027-03-16T05:00:00Z', v: '1.2' }, { at: '2027-03-16T03:00:00Z', v: '1.1' }]);
-assert.deepEqual(c.timeline(db, '2027-03-18').map((r) => r.kind), ['today', 'drift', 'late', 'release', 'entry', 'log', 'start']);
+const kinds = (x, t) => c.todayCards(x, t).map((r) => r.kind);
+assert.deepEqual(kinds(db, '2027-03-18'), ['due', 'late']);
+assert.deepEqual(c.dayOf(db, '2027-03-16').plain.map((g) => g.title), ['Read']);
+assert.equal(c.lineFrom(db), '2027-01-01');
+assert.equal(c.lineFrom({ entries: entries('2026-12-28', '2027-01-04') }), '2026-12-28', 'warm-up nights stay on the line');
+{ const b = c.EMPTY(); b.blessings.push(c.cleanBless({ y: 2026, text: 'Good' })); // 2027-03-21 is a Sunday
+  assert.ok(kinds(b, '2027-03-21').includes('bless') && !kinds(b, '2027-03-20').includes('bless') && !kinds(b, '2027-03-22').includes('bless')); }
+
+// Paragraphs: same words in the same order, short blocks
+{ const long = "Went in early. The train was empty! I paid RM3.50 for kopi at 7.30am. After lunch there was a meeting. I got half of it... honestly. On the way home I stopped to work out. It was short. Good though. Slept.";
+  const p = c.paragraphs(long);
+  assert.equal(p.join(' '), long); assert.ok(p.length >= 3 && p.every((x) => x.length < 130)); assert.ok(p[1].startsWith('After lunch'));
+  assert.deepEqual(c.paragraphs('One line'), ['One line']); assert.deepEqual(c.paragraphs('A\n\nB'), ['A', 'B']); assert.deepEqual(c.paragraphs(''), []);
+  for (const x of ['Visit claude.ai today. ok', 'Wait... what?! "Yes." he said', 'no stops at all just talking', '...', '3.5. Then 4.']) assert.equal(c.paragraphs(x).join(' '), x); }
+
+// Movies: bad ones dropped, order, and backups
+{ const m = c.EMPTY(); m.movies = [['a', '2027-01-03', 3], ['b', '2027-02-01', 5], ['c', null, 4], ['d', '2026-12-30', 5]].map(([id, day, r]) => c.cleanMovie({ id, title: id, d: day, r, photo: `m-${id}` }));
+  const ids = (how) => c.moviesBy(m, how, 2027).map((x) => x.id).join('');
+  assert.deepEqual([ids('all'), ids('best'), ids('year')], ['badc', 'bdc', 'ba']);
+  const back = c.merge(c.EMPTY(), JSON.parse(c.exportFile(m)));
+  assert.deepEqual(back.movies, m.movies); assert.equal(c.merge(back, JSON.parse(c.exportFile(m))).movies.length, 4); assert.ok(c.photoIds(back).includes('m-b'));
+  assert.equal(c.merge(m, { app: 'LifeHub', entries: {}, movies: [null, { title: '' }, { title: 'A', d: '2027-01-03' }] }).movies.length, 4);
+  const { movies: _v, ...older } = JSON.parse(c.exportFile(m)); assert.equal(c.merge(m, older).movies.length, 4, 'an older backup leaves movies alone');
+  assert.deepEqual(c.dayOf(m, '2027-02-01').movies.map((x) => x.id), ['b']); }
 assert.equal(Object.values(db.events)[0].v, '1.2');
 
 // Categories, priorities and the goal that counts itself
@@ -78,8 +123,8 @@ assert.equal(c.tidy('that that was very very good'), 'That that was very very go
 // Backup round trip, and bad files
 const back = c.merge(c.EMPTY(), JSON.parse(c.exportFile(db)));
 assert.deepEqual(Object.keys(back.entries), Object.keys(db.entries));
-assert.equal(back.goals.length, 1);
-assert.equal(c.merge(back, JSON.parse(c.exportFile(db))).goals[0].logs.length, 1, 'restoring twice adds nothing');
+assert.equal(back.goals.length, 2);
+assert.equal(c.merge(back, JSON.parse(c.exportFile(db))).goals[1].logs.length, 2, 'restoring twice adds nothing');
 const newer = structuredClone(db); newer.entries['2027-03-16'] = { text: 'newer', at: 99 };
 assert.equal(c.merge(newer, JSON.parse(c.exportFile(db))).entries['2027-03-16'].text, 'newer');
 assert.throws(() => c.merge(db, { entries: {} }));
@@ -102,7 +147,7 @@ assert.equal(c.moved(check([4, 3, 3, 2, 4, 3]), undefined, 'Health'), 0);
 const life = c.EMPTY();
 assert.ok(c.checkDue(life, '2027-01-01') && c.checkDue(life, '2027-01-07'));
 assert.ok(!c.checkDue(life, '2027-01-08') && !c.checkDue(life, '2026-12-27'));
-assert.deepEqual(c.timeline(life, '2027-03-01').map((r) => r.kind), ['today', 'check', 'start']);
+assert.deepEqual(c.todayCards(life, '2027-03-01').map((r) => r.kind), ['check']);
 life.checks = { '2026-12': check([4, 3, 2, 3, 4, 3], { note: 'busy' }), '2027-02': check([4, 3, 3, 2, 4, 3]) };
 assert.ok(!c.checkDue(life, '2027-02-01'));
 assert.equal(c.checkBefore(life, '2027-02'), '2026-12', 'a missed month compares with the one before it');
@@ -135,7 +180,7 @@ assert.deepEqual(c.merge(c.EMPTY(), { app: 'LifeHub', entries: {}, checks: { '20
   assert.ok(!c.overdue(no, '2027-01-25').some((p) => p.id === 'ana') && c.overdue(no, '2027-01-26').some((p) => p.id === 'ana'));
   const did = structuredClone(d); did.meets.push(c.cleanMeet({ d: T, who: ['ana'] }));
   assert.equal(c.nudged(did, T), null, 'meeting them answers it');
-  assert.ok(c.timeline(d, T).some((r) => r.kind === 'nudge') && c.timeline(d, T).some((r) => r.kind === 'meet'));
+  assert.ok(c.todayCards(d, T).some((r) => r.kind === 'nudge') && c.dayOf(d, '2026-10-30').meets.length === 1);
 
   // Nobody overlaps, however many there are, and the same data draws the same picture
   for (const n of [1, 5, 9, 14]) {

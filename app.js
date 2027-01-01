@@ -2,12 +2,14 @@ import * as c from './core.js';
 import * as store from './store.js';
 import * as phone from './phone.js';
 import * as move from './motion.js';
+import * as monitor from './monitor.js';
 import { swipe } from './swipe.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]));
 const ICON = {
   line: 'M12 3v18M12 14c0-4 6-2 6-7M18 7V4', goals: 'M5 21V4M5 4h13l-3 4.5 3 4.5H5', projects: 'M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4',
+  movies: 'M4 5h16v14H4zM8 5v14M16 5v14M4 9.5h4M4 14.5h4M16 9.5h4M16 14.5h4',
   people: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M20.5 9A9 9 0 1 0 21 12M18.5 7a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3', bless: 'M12 21V5M12 15c0-5-7-4-7-9M12 15c0-5 7-4 7-9M12 18c0 2-3 3-6 3M12 18c0 2 3 3 6 3', prev: 'm15 6-6 6 6 6',
   mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3', check: 'm5 12 5 5 9-10', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14',
   gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0', down: 'm6 9 6 6 6-6', x: 'M6 6l12 12M18 6 6 18', next: 'm9 6 6 6-6 6',
@@ -20,7 +22,7 @@ const seg = (act, opts, now) => `<div class="seg">${opts.map(([v, l]) => btn(act
 let db;
 let broken = false; // true when saved data couldn't be read: never write over it
 let t = c.today();
-const S = { tab: 'line', view: 'line', goals: 'map', look: null, who: null, year: 0, bless: null, shown: 60, file: null, filed: false, filter: 'All', sheet: null, j: null, locked: false, q: '', gh: { busy: false, err: '' }, backupErr: '' };
+const S = { tab: 'line', view: 'line', goals: 'log', day: null, movie: null, shelf: 'all', dial: 0, look: null, who: null, year: 0, bless: null, shown: 60, file: null, filed: false, filter: 'All', sheet: null, j: null, locked: false, q: '', gh: { busy: false, err: '' }, backupErr: '' };
 
 // ---- Saving ----
 let backupTimer;
@@ -64,41 +66,68 @@ const goal = (id) => db.goals.find((g) => g.id === id);
 const progress = (g) => (g.target ? `${c.count(g)} of ${g.target} ${g.unit}` : g.logs.at(-1)?.n ? g.logs.at(-1).n : g.logs.length ? `${g.logs.length} ${g.logs.length === 1 ? 'time' : 'times'}` : 'Not started');
 const photoTag = (id, cls, alt) => `<img class="${cls}" data-photo="${esc(id)}" ${urls.has(id) ? `src="${urls.get(id)}"` : ''} alt="${alt}">`;
 
-function rowHtml(r) {
+const dated = (d, o = { weekday: 'long' }) => `${c.fmt(d, o)}<span>${c.fmt(d, { day: 'numeric', month: 'short', ...(c.yearOf(d) === c.yearOf(t) ? {} : { year: 'numeric' }) })}</span>`;
+const prose = (text, cls = '') => `<div class="prose ${cls}">${c.paragraphs(text).map((p) => `<p>${esc(p)}</p>`).join('')}</div>`;
+const quiet = (x) => (x.moved ? `Quiet for ${x.quiet} days` : `Not started in ${x.quiet} days`);
+const dayShown = () => (S.day && S.day < t ? S.day : t);
+
+// What today asks for. Each card goes away once it's answered.
+function cardHtml(r) {
   const label = (s, cls = '') => `<span class="mono ${cls}">${s}</span>`;
-  const day = label(c.shortDay(r.d) + (c.yearOf(r.d) !== c.yearOf(t) ? ` ${c.yearOf(r.d)}` : ''));
   switch (r.kind) {
-    case 'today': if (db.entries[t]) return btn('entrySheet', `<span class="grow">${label(c.beforeLine(t) ? 'Tonight, warming up' : 'Tonight')}<span class="clip">${esc(db.entries[t].text)}</span></span>${db.entries[t].photo ? photoTag(db.entries[t].photo, 'thumb', 'Photo from tonight') : ''}`, 'row wide', `data-node="today" data-d="${t}"`);
-      return `<div class="row" data-node="today">${label(c.beforeLine(t) ? 'Tonight, warming up' : 'Tonight')}<b>Not written yet</b></div>`;
-    case 'check': return `<div class="row" data-node="check"><button class="drift check" data-act="startCheck"><span class="grow">${label(`${c.monthName(c.monthOf(t))} check-in`)}<b>How is life going overall?</b><span class="soft">${readCheck() ? 'You were partway through. Carry on' : '7 taps. Goes away after a week'}</span></span>${icon('next', 20, 2.5)}</button></div>`;
-    case 'nudge': { const s = c.seen(db, r.p.id, t); return `<div class="row" data-node="nudge"><div class="drift nudge"><div class="ask1">${face(r.p, 'ok')}<div class="grow"><b>Meet up with ${esc(r.p.name)}?</b><span class="soft">${s.gap ? `You usually meet every ${every(s.gap)}. It's been ${every(s.since)}` : s.last ? `It's been ${every(s.since)}` : "You haven't logged a meetup yet"}</span></div></div><div class="two">${btn('planMeet', 'Plan it', 'light', `data-id="${r.p.id}"`)}${btn('notNow', 'Not now', 'plain', `data-id="${r.p.id}"`)}</div></div></div>`; }
-    case 'bless': return btn('toBless', `${label(`A good thing from ${r.b.y}`, 'amber')}<span class="clip">${esc(r.b.text)}</span>`, 'row', `data-node="bless" data-id="${r.b.id}"`);
-    case 'meetplan': return btn('friend', `${label(r.p.plan < t ? 'Did you meet?' : 'Planned', 'teal')}<b>Meet ${esc(r.p.name)}</b><span class="soft">${r.p.plan === t ? 'Today' : c.fmt(r.p.plan, { weekday: 'long', day: 'numeric', month: 'long' })}</span>`, 'row', `data-node="plan" data-id="${r.p.id}"`);
-    case 'meet': return btn('meetView', `${day}<b>Met ${esc(c.metNames(db, r.m))}</b>${r.m.what ? `<span class="soft">${esc(r.m.what)}</span>` : ''}`, 'row', `data-node="meet" data-id="${r.m.id}"`);
-    case 'drift': return `<div class="row" data-node="drift" data-goal="${r.g.id}"><button class="drift" data-act="driftSheet" data-id="${r.g.id}">${label('Branching off', 'hot')}<b>${esc(r.g.title)}</b><span class="soft">Quiet for ${r.drift.quiet} days. Log it or prune it</span></button></div>`;
-    case 'plan': return btn('goalSheet', `${label('Planned', 'teal')}<b>${esc(r.g.title)}</b><span class="soft">${r.g.plan === t ? 'Today' : c.fmt(r.g.plan, { weekday: 'long', day: 'numeric', month: 'long' })}</span>`, 'row', `data-node="plan" data-id="${r.g.id}"`);
-    case 'late': return btn('write', `${label('Yesterday, still open')}<b>Write ${c.fmt(r.d, { weekday: 'long' })}, one day late</b>`, 'row', `data-node="late" data-d="${r.d}"`);
-    case 'entry': return btn('entrySheet', `<span class="grow">${day}<span class="clip">${esc(r.e.text)}</span></span>${r.e.photo ? photoTag(r.e.photo, 'thumb', 'Photo from this day') : ''}`, 'row wide', `data-node="entry" data-d="${r.d}"`);
-    case 'release': return btn('toProject', `${day}<b>${esc(r.name)} ${esc(r.v)} released</b>`, 'row', `data-node="release" data-name="${esc(r.name)}"`);
-    case 'log': return btn('goalSheet', `${day}<b>${esc(r.g.title)}</b><span class="soft">${r.note ? esc(r.note) : r.g.target ? `${r.n} of ${r.g.target} ${esc(r.g.unit)}` : 'Logged'}</span>`, 'row', `data-node="log" data-id="${r.g.id}" data-goal="${r.g.id}" data-i="${r.i}"`);
-    case 'pruned': return btn('goalSheet', `${day}<span class="soft">Pruned ${esc(r.g.title)}</span>`, 'row', `data-node="pruned" data-id="${r.g.id}" data-goal="${r.g.id}"`);
-    case 'done': return btn('goalSheet', `${day}<b class="teal">${esc(r.g.title)} is done</b>`, 'row', `data-node="done" data-id="${r.g.id}"`);
-    default: return `<div class="row" data-node="start">${day}<b>2027 starts here</b></div>`;
+    case 'check': return `<button class="drift check" data-act="startCheck"><span class="grow">${label(`${c.monthName(c.monthOf(t))} check-in`)}<b>How is life going overall?</b><span class="soft">${readCheck() ? 'You were partway through. Carry on' : '7 taps. Goes away after a week'}</span></span>${icon('next', 20, 2.5)}</button>`;
+    case 'nudge': { const s = c.seen(db, r.p.id, t); return `<div class="drift nudge"><div class="ask1">${face(r.p, 'ok')}<div class="grow"><b>Meet up with ${esc(r.p.name)}?</b><span class="soft">${s.gap ? `You usually meet every ${every(s.gap)}. It's been ${every(s.since)}` : s.last ? `It's been ${every(s.since)}` : "You haven't logged a meetup yet"}</span></div></div><div class="two">${btn('planMeet', 'Plan it', 'light', `data-id="${r.p.id}"`)}${btn('notNow', 'Not now', 'plain', `data-id="${r.p.id}"`)}</div></div>`; }
+    case 'due': { const { g, s } = r, say = g.every === 'day' ? '' : `${g.times > 1 ? `${s.n} of ${g.times}, ` : ''}${s.left ? `${s.left} ${s.left === 1 ? 'day' : 'days'} left` : 'last day'}`; return btn('tickDay', `<span class="box">${icon('check', 18, 3)}</span><span class="grow"><b>${esc(g.title)}</b>${say && !s.today ? ` <span class="soft">${say}</span>` : ''}</span>`, `tick ${s.today ? 'on' : ''}`, `data-id="${g.id}" aria-pressed="${s.today}"`); }
+    case 'bless': return btn('toBless', `<span class="amber">Sunday's good thing, from ${r.b.y}</span><span>${esc(r.b.text)}</span>`, 'good', `data-id="${r.b.id}"`);
+    case 'meetplan': return btn('friend', `${label(r.p.plan < t ? 'Did you meet?' : 'Planned', 'teal')}<b>Meet ${esc(r.p.name)}</b><span class="soft">${r.p.plan === t ? 'Today' : c.fmt(r.p.plan, { weekday: 'long', day: 'numeric', month: 'long' })}</span>`, 'extra stack', `data-id="${r.p.id}"`);
+    case 'plan': return btn('goalSheet', `${label('Planned', 'teal')}<b>${esc(r.g.title)}</b><span class="soft">${r.g.plan === t ? 'Today' : c.fmt(r.g.plan, { weekday: 'long', day: 'numeric', month: 'long' })}</span>`, 'extra stack', `data-id="${r.g.id}"`);
+    default: return btn('write', `Write ${c.fmt(r.d, { weekday: 'long' })}, one day late`, 'link', `data-d="${r.d}"`);
   }
 }
-
+const entryHtml = (d) => { const e = db.entries[d]; return btn('entrySheet', `${e.photo ? photoTag(e.photo, 'full', 'Photo from this day') : ''}<span class="clip just">${esc(e.text)}</span>`, 'open', `data-d="${d}" aria-label="Read ${c.fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}"`); };
+function dayCard() {
+  const d = dayShown(), x = c.dayOf(db, d), now = d === t, st = c.streak(db.entries, t);
+  const hop = (act, n, ok, say) => btn('hop', icon(act), 'round', `data-n="${n}" aria-label="${say}" ${ok ? '' : 'disabled'}`);
+  const happened = `${x.done.map((g) => btn('goalSheet', `<b class="teal">${esc(g.title)} is done</b>`, 'extra stack', `data-id="${g.id}"`)).join('')}${x.noted.map((l) => btn('goalSheet', `<b>${esc(l.g.title)}</b><span class="soft">${esc(l.note)}</span>`, 'extra stack', `data-id="${l.g.id}"`)).join('')}
+    ${x.meets.map((m) => btn('meetView', `${face(c.person(db, m.who[0]) ?? { name: '?' }, 'ok')}<span class="grow"><b>Met ${esc(c.metNames(db, m))}</b>${m.what ? `<span class="soft">${esc(m.what)}</span>` : ''}</span>`, 'extra', `data-id="${m.id}"`)).join('')}
+    ${x.movies.map((m) => btn('recall', `${posterTag(m)}<span class="grow"><b>${esc(m.title)}</b>${stars(m.r)}</span>`, 'extra', `data-id="${m.id}"`)).join('')}${x.pruned.map((g) => btn('goalSheet', `<span class="soft">Pruned ${esc(g.title)}</span>`, 'extra stack', `data-id="${g.id}"`)).join('')}`;
+  const top = `<div class="daynav">${hop('prev', -1, d > c.lineFrom(db), 'Day before')}<h2>${now ? dated(d).replace(/^[^<]+/, 'Today') : dated(d)}</h2>${hop('next', 1, !now, 'Day after')}</div>`;
+  if (now) {
+    const cards = c.todayCards(db, t), due = cards.filter((r) => r.kind === 'due'), rest = cards.filter((r) => r.kind !== 'due');
+    return `${top}${db.entries[t] ? entryHtml(t) : btn('write', `<span class="grow"><b>How was today?</b>${st.n > 1 ? `<span class="soft">${st.late ? `Write yesterday too and keep your ${st.n} nights` : `${st.n} nights in a row`}</span>` : ''}</span><i>${icon('mic', 26)}</i>`, 'tonightrow', `id="ask" data-d="${t}"`)}
+      ${due.length ? `<div class="todo">${due.map(cardHtml).join('')}</div>` : ''}${happened}<div class="cards">${rest.map(cardHtml).join('')}</div>`;
+  }
+  const plain = x.plain.map((g) => esc(g.title)).join(', '), any = plain || x.noted.length || x.meets.length || x.movies.length || x.done.length || x.pruned.length;
+  return `${top}${db.entries[d] ? entryHtml(d) : c.canWrite(db.entries, d, t) ? btn('write', `<span class="grow"><b>Still open</b><span class="soft">You can write this one a day late</span></span><i>${icon('mic', 26)}</i>`, 'tonightrow', `data-d="${d}"`) : `<p class="soft">${any ? 'No entry' : d === c.LINE_START ? '2027 starts here' : 'A quiet day'}</p>`}${plain ? `<p class="kept">${plain}</p>` : ''}${happened}${btn('today', 'Back to today', 'link')}`;
+}
+function monitorHtml() {
+  const live = db.goals.filter((g) => !g.pruned), off = live.map((g) => ({ g, x: c.drift(g, t) })).filter((q) => q.x), n = live.length;
+  const say = !n ? 'Your line for 2027' : !off.length ? (n === 1 ? 'Your goal is on the line' : `All ${n} goals on the line`) : n > 2 && off.length * 2 >= n ? `The line is coming apart. ${off.length} of ${n} branched off` : `${n - off.length} of ${n} goals on the line`;
+  return `${btn('toLog', say, `status ${off.length ? 'hot' : 'soft'}`)}<div class="mon ${dayShown() === t ? '' : 'past'}"><canvas id="mon" aria-hidden="true"></canvas><div class="scrub" id="scrub" tabindex="0" role="group" aria-label="Slide through the days"><div></div></div>
+    ${off.map(({ g, x }) => btn('driftSheet', `<b>${esc(g.title)}</b><span>${x.quiet} days quiet</span>`, 'tip', `data-id="${g.id}" hidden`)).join('')}</div><div id="daycard">${dayCard()}</div>`;
+}
 function lineScreen() {
-  const written = !!db.entries[t], st = c.streak(db.entries, t);
-  const rows = S.view === 'line' ? c.timeline(db, t) : [];
-  const bar = written
-    ? `<span class="grow"><b>${st.n > 1 ? `${st.n} nights in a row` : 'Tonight is written'}</b><span>Tap to read tonight's entry</span></span><i>${icon('check', 26)}</i>`
-    : `<span class="grow"><b>How was today?</b><span>${st.n > 1 ? (st.late ? `Write yesterday too and keep your ${st.n} nights` : `${st.n} nights in a row. Keep it going`) : 'One minute of talking is enough'}</span></span><i>${icon('mic', 26)}</i>`;
-  return `<main class="scroll" id="scroll" ${S.view !== 'year' ? 'style="padding-bottom:calc(var(--bottom) + 212px)"' : ''}>
-    <header class="top"><div><p class="mono">${c.dayLabel(t)}</p><h1 class="date">${c.fmt(t, { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '')}</h1></div>${btn('settings', icon('gear'), 'round', 'aria-label="Settings"')}</header>
-    ${seg('view', [['line', 'Line'], ['journal', 'Journal'], ['year', 'Year']], S.view)}
-    ${S.view === 'line' ? `<div class="line" id="line">${rows.slice(0, S.shown).map(rowHtml).join('')}${rows.length > S.shown ? btn('older', 'Show older', 'link pad') : ''}</div>` : S.view === 'journal' ? journalPage() : yearHtml()}
-  </main>
-  ${S.view !== 'year' ? btn(written ? 'entrySheet' : 'write', bar, `tonight ${written ? 'quiet' : ''}`, `data-d="${t}"`) : ''}`;
+  return `<main class="scroll" id="scroll"><header class="top"><div><p class="mono">${c.dayLabel(t)}</p><h1 class="date">${c.fmt(t, { weekday: 'long', day: 'numeric', month: 'short' }).replace(',', '')}</h1></div>${btn('settings', icon('gear'), 'round', 'aria-label="Settings"')}</header>
+    <div class="views">${[['line', 'Line'], ['journal', 'Journal'], ['year', 'Year']].map(([v, l]) => btn('view', l, '', `data-v="${v}" aria-pressed="${S.view === v}"`)).join('')}</div>
+    ${S.view === 'line' ? monitorHtml() : S.view === 'journal' ? journalPage() : yearHtml()}</main>
+  ${S.view !== 'year' && !db.entries[t] ? btn('write', icon('mic', 26), 'float away', `id="float" data-d="${t}" aria-label="Write tonight's entry"`) : ''}`;
+}
+// The line is drawn from the same rules that decide what branches off.
+function drawLine() {
+  const canvas = $('#mon'), box = $('.mon');
+  if (!canvas) return;
+  const from = c.lineFrom(db), no = (d) => c.daysBetween(from, d), busy = new Set([...db.meets, ...db.movies, ...db.goals.flatMap((g) => g.logs)].map((x) => x.d));
+  const { threads, named } = monitor.plan(db.goals.filter((g) => !g.pruned).map((g) => ({ id: g.id, out: c.branches(g, t).map(({ a, b }) => ({ a: no(a), b: b && no(b) })) })));
+  const tips = new Map([...box.querySelectorAll('.tip')].map((el) => [el.dataset.id, el]));
+  tips.forEach((el, id) => { el.hidden = !named.includes(id); });
+  monitor.show({ canvas, scrub: $('#scrub'), threads, tips, today: no(t), start: no(c.LINE_START), day: no(dayShown()), still: () => !!(S.j || S.sheet || S.full),
+    days: (n) => { const d = c.addDays(from, n); return { entry: !!db.entries[d], other: busy.has(d), tick: c.weekStart(d) === d ? c.fmt(d, { day: 'numeric', month: 'short' }) : '' }; } },
+  (n) => { const d = c.addDays(from, n); S.day = d < t ? d : null; $('#daycard').innerHTML = dayCard(); box.classList.toggle('past', d < t); photos(); peek(); });
+}
+// The small mic floats in the corner only when the big question isn't on screen.
+function peek() {
+  const at = $('#ask')?.getBoundingClientRect();
+  $('#float')?.classList.toggle('away', (!!at && at.top < innerHeight - 130 && at.bottom > 0) || (S.view === 'line' && $('#scroll').scrollTop < 120));
 }
 
 function yearHtml() {
@@ -126,7 +155,7 @@ function foundHtml() {
   return hits.slice(0, S.shown).map(([d, e]) => {
     const head = d.slice(0, 7) === month ? '' : `<h2 class="part">${c.fmt(d, { month: 'long', year: 'numeric' })}</h2>`;
     month = d.slice(0, 7);
-    return `${head}${btn('entrySheet', `<span class="mono">${c.fmt(d, { weekday: 'long', day: 'numeric' })}${c.beforeLine(d) ? '' : `, day ${c.dayNo(d)}`}</span>${e.photo ? photoTag(e.photo, 'full', 'Photo from this day') : ''}<span class="clip long">${esc(e.text)}</span>`, 'hit', `data-d="${d}"`)}`;
+    return `${head}${btn('entrySheet', `<b class="dayname">${dated(d)}</b>${e.photo ? photoTag(e.photo, 'full', 'Photo from this day') : ''}${prose(c.paragraphs(e.text).slice(0, 2).join('\n'))}${c.paragraphs(e.text).length > 2 ? '<span class="more">Keep reading</span>' : ''}`, 'hit', `data-d="${d}"`)}`;
   }).join('') + (hits.length > S.shown ? btn('older', 'Show older', 'link') : '');
 }
 
@@ -143,6 +172,32 @@ function stopHtml(g) {
   return btn('goalSheet', `<svg width="56" height="56" viewBox="0 0 56 56" fill="none" aria-hidden="true"><circle cx="28" cy="28" r="${r}" class="ring ${inFocus(g) ? 'focus' : ''} ${done ? 'full' : ''}"/>${part ? `<circle cx="28" cy="28" r="${r}" class="arc" stroke-dasharray="${(len * part).toFixed(1)} ${len.toFixed(1)}" transform="rotate(-90 28 28)"/>` : ''}${done ? '<path d="m21 28 5 5 9-10" class="tickmark"/>' : ''}</svg><span class="stopname">${esc(g.title)}</span>${say ? `<span class="stopsay">${esc(say)}</span>` : ''}`,
     `stop r${g.rank || 0} ${d ? 'late' : ''}`, `data-id="${g.id}" aria-label="${esc([g.title, g.rank && `${RANK[g.rank]} in ${g.area}`, inFocus(g) && 'in focus', say || 'not started'].filter(Boolean).join(', '))}"`);
 }
+// ---- Goals: the log. One block for each kind of turn, each with its own colour and its own way of counting. ----
+const canTick = (g) => !g.auto && !g.pruned && !c.isDone(g);
+function goalRow(g) {
+  const s = c.turnOf(g, t), off = c.drift(g, t), more = s.n > g.times ? `, plus ${s.n - g.times} extra` : '', meets = g === outingGoal();
+  let draw = '', say = '';
+  if (g.every === 'day') {
+    const from = c.weekStart(t);
+    draw = `<div class="wk">${[...'MTWTFSS'].map((l, i) => { const d = c.addDays(from, i), yes = g.auto ? !!db.entries[d] : g.logs.some((x) => x.d === d), cls = `${yes ? 'y' : ''} ${d === t ? 't' : ''}`; return d > t || g.auto ? `<span class="${cls} ${d > t ? 'later' : ''}">${l}<i></i></span>` : btn('tickDay', `${l}<i></i>`, cls, `data-id="${g.id}" data-d="${d}" aria-pressed="${yes}" aria-label="${c.fmt(d, { weekday: 'long' })}"`); }).join('')}</div>`;
+    if (g.auto) say = 'Counts itself from your journal';
+  }
+  if (g.every === 'week') { draw = `<div class="pips" aria-hidden="true">${Array.from({ length: Math.max(g.times, s.n) }, (_, i) => `<i class="${i < s.n ? 'y' : ''}"></i>`).join('')}</div>`; say = s.n >= g.times ? `Done for this week${more}` : `${s.n} of ${g.times}`; }
+  if (g.every === 'month') { draw = `<div class="sq" aria-hidden="true">${Array.from({ length: Math.max(g.times, s.n) }, (_, i) => `<i class="${i >= g.times ? 'more' : i < s.n ? 'y' : ''}">${i >= g.times ? icon('plus', 14, 3) : ''}</i>`).join('')}</div>`; say = s.n >= g.times ? `Done for ${c.monthName(c.monthOf(t))}${more}` : g.times > 1 ? `${s.n} of ${g.times}` : 'Not yet'; if (meets && !s.n) say += '. Counts when you log a meetup'; }
+  if (g.every === 'none') say = g.next ? `Next: ${g.next}` : g.logs.length ? `Moved ${g.logs.length} ${g.logs.length === 1 ? 'time' : 'times'}` : 'Not started';
+  if (off) say = `${quiet(off)}, branched off`; else if (g.plan && g.plan >= t) say = `Planned for ${c.fmt(g.plan, { weekday: 'long' })}`;
+  if (g.target > 1) say += `${say ? '. ' : ''}${c.count(g)} of ${g.target} ${g.unit} in all`;
+  return `<div class="goal"><div class="grow">${btn(off ? 'driftSheet' : 'goalSheet', `<b>${esc(g.title)}</b>`, 'open', `data-id="${g.id}"`)}${draw}${say ? `<span class="say ${off ? 'hot' : ''}">${esc(say)}</span>` : ''}</div>${canTick(g) ? btn('tickDay', `<span class="box ${s.today ? 'on' : ''}">${icon('check', 22, 3)}</span>`, 'do', `data-id="${g.id}" aria-pressed="${s.today}" aria-label="Log ${esc(g.title)} today"`) : ''}</div>`;
+}
+function logPage() {
+  const open = db.goals.filter((g) => !g.pruned && !c.isDone(g)), done = db.goals.filter((g) => !g.pruned && c.isDone(g)), left = (n) => (n ? `${n} ${n === 1 ? 'day' : 'days'} left` : 'Last day');
+  const side = { day: '', week: `${left(c.daysBetween(t, c.addDays(c.weekStart(t), 6)))} this week`, month: `${left(c.daysBetween(t, c.monthEnd(t)))} in ${c.monthName(c.monthOf(t))}`, none: 'No clock' };
+  if (!db.goals.length) return `<p class="empty">Add something you want to keep up, or finish, this year. You pick how often, and it stays on your line for as long as you do it.</p>${btn('goalForm', 'Add a goal', 'main')}`;
+  return Object.entries(c.EVERY).map(([e, name]) => {
+    const mine = open.filter((g) => g.every === e).sort((a, b) => (a.rank || 9) - (b.rank || 9));
+    return mine.length ? `<section class="grp g-${e}"><header><h2>${name}</h2><span>${side[e]}</span></header>${mine.map(goalRow).join('')}</section>` : '';
+  }).join('') + (done.length ? `<section><h2 class="part">Done</h2>${done.map((g) => btn('goalSheet', `<span class="grow">${esc(g.title)}</span><span class="teal">${icon('check', 20, 3)}</span>`, 'pruned', `data-id="${g.id}"`)).join('')}</section>` : '');
+}
 function goalsScreen() {
   const live = db.goals.filter((g) => !g.pruned), pruned = db.goals.filter((g) => g.pruned), wait = c.daysBetween(t, c.LINE_START), focus = live.filter(inFocus).length;
   const areas = c.byArea(live).map(({ area, goals }) => {
@@ -152,8 +207,8 @@ function goalsScreen() {
   }).join('');
   const wheel = S.goals === 'wheel';
   return `<main class="scroll" id="scroll"><header class="top"><div><p class="mono">${c.beforeLine(t) ? `Starts in ${wait} ${wait === 1 ? 'day' : 'days'}` : `${live.filter(c.isDone).length} of ${live.length} done`}</p><h1>${c.quarter(t).slice(0, 4)} goals</h1></div>${btn('goalForm', icon('plus'), 'round', 'aria-label="Add a goal"')}</header>
-    ${seg('goalsView', [['map', 'Map'], ['wheel', 'Wheel']], S.goals)}
-    ${wheel ? wheelPage() : `<p class="key"><i></i>${focus ? "Filled stops are what you're focusing on now" : `Tap a stop to focus on it. Pick up to ${c.FOCUS_MAX}`}</p>
+    ${seg('goalsView', [['log', 'Log'], ['map', 'Map'], ['wheel', 'Wheel']], S.goals)}
+    ${S.goals === 'log' ? logPage() : wheel ? wheelPage() : `<p class="key"><i></i>${focus ? "Filled stops are what you're focusing on now" : `Tap a stop to focus on it. Pick up to ${c.FOCUS_MAX}`}</p>
     <div class="map" id="map">${areas}</div>
     ${pruned.length ? `<section><h2 class="part">Pruned</h2>${pruned.map((g) => btn('goalSheet', `<span class="grow soft">${esc(g.title)}</span><span class="mono">${c.shortDay(g.pruned.d)}</span>`, 'pruned', `data-id="${g.id}"`)).join('')}</section>` : ''}`}</main>`;
 }
@@ -196,7 +251,7 @@ function wheelPage() {
   const low = c.lowest(k), busy = db.goals.filter((g) => marked(k).includes(g.area) && inFocus(g)), name = c.monthName(m, c.yearOf(m) === c.yearOf(t) ? undefined : { month: 'long', year: 'numeric' });
   const pick = !low.length ? '' : btn('pickSheet', busy.length ? 'Pick something else' : low.length > 1 ? 'Pick one thing to work on' : `Pick one thing for ${esc(low[0])}`, busy.length ? 'plain' : 'main');
   return `${wheelSvg(k, last, before && c.monthName(before))}<h2>${name} check-in</h2><p class="wsay">${esc(checkSay(k, last, before && c.monthName(before)))}${latest && busy.length ? ` You're focusing on ${esc(and(busy.map((g) => g.title)))}.` : ''}</p>
-    ${k.note ? `<p class="wnote">${esc(k.note)}</p>` : ''}
+    ${k.note ? prose(k.note, 'wnote') : ''}
     ${!latest ? '' : m === now && !draft ? pick : start}
     <div class="months-row">${months.map((x) => btn('look', `${mini(db.checks[x])}<span>${c.monthName(x, { month: 'short' }).slice(0, 3)}${c.yearOf(x) === c.yearOf(t) ? '' : ` ${c.yearOf(x)}`}</span>`, '', `data-m="${x}" aria-pressed="${x === m}" aria-label="${c.monthName(x, { month: 'long', year: 'numeric' })}"`)).join('')}${months.length > 1 && months.length < 4 ? '<p class="soft small">Tap a month to look back</p>' : ''}</div>
     ${m === now && !draft ? btn('redoSheet', `Do ${c.monthName(now)} again`, 'link') : ''}`;
@@ -252,7 +307,7 @@ function riffle() {
 }
 function projectsScreen() {
   const at = localStorage.getItem('lh.ghAt'), list = db.projects.filter((p) => S.filter === 'All' || p.status === S.filter);
-  return `<main class="scroll" id="scroll"><header class="top"><div><p class="mono ${S.gh.err ? 'hot' : ''}">${S.gh.busy ? 'Reading GitHub' : S.gh.err ? esc(S.gh.err) : at ? `Read from GitHub ${ago(at)}` : 'Not read from GitHub yet'}</p><h1>Projects</h1></div><div class="pair">${btn('readGithub', icon('refresh'), `round ${S.gh.busy ? 'busy' : ''}`, 'aria-label="Read GitHub again"')}${btn('projectForm', icon('plus'), 'round', 'aria-label="Add a project"')}</div></header>
+  return `<main class="scroll" id="scroll"><header class="top"><div><p class="mono ${S.gh.err ? 'hot' : ''}">${S.gh.busy ? 'Reading GitHub' : S.gh.err ? esc(S.gh.err) : at ? `Read from GitHub ${ago(at)}` : 'Not read from GitHub yet'}</p><h1>Projects</h1></div><div class="pair">${btn('leaveProjects', icon('prev'), 'round', 'aria-label="Back to the timeline"')}${btn('readGithub', icon('refresh'), `round ${S.gh.busy ? 'busy' : ''}`, 'aria-label="Read GitHub again"')}${btn('projectForm', icon('plus'), 'round', 'aria-label="Add a project"')}</div></header>
     <div class="chips">${['All', 'Live', 'Building', 'Paused'].map((f) => btn('filter', f, 'chip', `data-v="${f}" aria-pressed="${S.filter === f}"`)).join('')}</div>
     ${list.length ? `<div class="drawer ${move.moving() ? 'deal' : ''}" id="drawer">${list.map((p, i) => btn('openFile', `<span class="tab">${esc(p.name)}</span><span class="edge"><span class="stamp ${p.status}">${p.status}</span><span class="when">${p.err ? 'GitHub had a problem' : p.updated ? `Changed ${ago(p.updated)}` : 'No changes read yet'}</span><span class="ver">${esc(p.v)}</span></span>`, 'file', `data-id="${p.id}" style="--i:${i};--tab:${i % 3};background:${manila(i, list.length)}" aria-label="${esc(`${p.name}, ${p.status}${p.v ? `, version ${p.v}` : ''}. Open the file`)}"`)).join('')}<div class="front" aria-hidden="true"><i></i><span>${list.length} ${list.length === 1 ? 'file' : 'files'}</span></div></div>` : `<p class="empty">Nothing is ${S.filter === 'All' ? 'here yet' : S.filter.toLowerCase()} right now</p>`}</main>`;
 }
@@ -331,6 +386,55 @@ function pickLight(id) {
 }
 
 // ---- Locked: a handheld pad. The right thumb on its plate opens a door into the app. ----
+// ---- Movies: every film is a tape on a shelf, played on an old monitor ----
+const star = (size, off) => `<svg class="${off ? 'off' : ''}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6L2.4 9.5l6.7-.9z"/></svg>`;
+const stars = (n, size = 16) => `<span class="stars" role="img" aria-label="${n} out of 5">${[1, 2, 3, 4, 5].map((i) => star(size, i > n)).join('')}</span>`;
+const SPINE = ['#C5483A', '#2F7F86', '#D98A2B', '#6C5A9C', '#4E8A5B', '#B8577A'];
+const spine = (m) => SPINE[[...m.title].reduce((n, x) => (n * 31 + x.codePointAt(0)) >>> 0, 7) % SPINE.length];
+// The title is printed on the label, and the poster covers it once there is one.
+const posterTag = (m, src = '') => `<span class="poster" style="background:${spine(m)}"><span>${esc(m.title)}</span>${src ? `<img src="${esc(src)}" alt="">` : m.photo ? photoTag(m.photo, '', '') : ''}</span>`;
+const playing = () => db.movies.find((m) => m.id === S.movie) ?? c.moviesBy(db, 'all')[0];
+const shelf = () => c.moviesBy(db, S.shelf, c.yearOf(t));
+function moviesScreen() {
+  const m = playing(), list = shelf(), n = db.movies.length, y = c.yearOf(t);
+  const top = `<main class="scroll" id="scroll"><header class="top"><div><p class="mono">${n} ${n === 1 ? 'memory' : 'memories'} kept</p><h1>Movies</h1></div>${btn('addMovie', icon('plus'), 'round', 'aria-label="Add a movie"')}</header>`;
+  const tube = m ? `<div class="picture">${posterTag(m)}<div><span class="mono">${m.d ? c.fmt(m.d, { day: 'numeric', month: 'short', year: 'numeric' }) : 'Some time ago'}</span><h2>${esc(m.title)}</h2>${stars(m.r, 18)}${m.say ? `<p>${esc(m.say)}</p>` : ''}</div></div>` : '<div class="picture none"><div><h2>No tapes yet</h2><p>Add the last movie you watched and it plays here.</p></div></div>';
+  return `${top}<section class="set" aria-label="Now playing"><div class="bezel"><div class="tube" id="tube">${tube}<i class="band"></i><canvas id="snow" width="110" height="78" aria-hidden="true"></canvas></div></div>
+      <div class="panel"><div class="slot" id="slot">${m ? `<span style="--lab:${spine(m)}">${esc(m.title)}</span>` : ''}</div>${btn('dial', `<i style="transform:rotate(${S.dial * 40}deg)"></i>`, 'knob', `id="knob" aria-label="Next tape" ${n > 1 ? '' : 'disabled'}`)}</div></section>
+    ${m ? `<div class="two keys">${btn('thatDay', 'See that day', 'plain', m.d && m.d >= c.lineFrom(db) ? '' : 'disabled')}${btn('movieSheet', 'Edit this', 'plain', `data-id="${m.id}"`)}</div>
+    <div class="minis">${[['all', 'All'], ['best', '4 stars up'], ['year', y]].map(([k, l]) => btn('shelf', `<span><b>${c.moviesBy(db, k, y).length}</b>${l}</span>`, '', `data-v="${k}" aria-pressed="${S.shelf === k}"`)).join('')}</div>
+    ${list.length ? `<div class="shelf">${list.map((x) => btn('play', `<span class="cart">${posterTag(x)}${stars(x.r, 14)}</span>${x.id === m.id ? '<em>Playing</em>' : ''}`, `tape ${x.id === m.id ? 'out' : ''}`, `data-id="${x.id}" aria-label="Play ${esc(x.title)}, ${x.r} out of 5"`)).join('')}</div>` : '<p class="empty">No tapes on this shelf yet.</p>'}` : btn('addMovie', 'Add a movie', 'main keys')}</main>`;
+}
+function load(id) { S.movie = id; render(); $('.set')?.classList.add('load'); monitor.snow($('#snow')); }
+// The tape flies off the shelf and into the slot.
+function play(id) {
+  const cart = $(`.tape[data-id="${id}"] .cart`), sc = $('#scroll');
+  if (!cart || !move.moving() || id === playing()?.id) { sc.scrollTo({ top: 0, behavior: move.moving() ? 'smooth' : 'auto' }); if (id !== playing()?.id) load(id); return; }
+  const a = cart.getBoundingClientRect(), fly = cart.cloneNode(true);
+  fly.classList.add('flying'); Object.assign(fly.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px` });
+  document.body.append(fly); cart.style.visibility = 'hidden'; sc.scrollTop = 0;
+  const b = $('#slot').getBoundingClientRect(), dx = b.left + b.width / 2 - a.left - a.width / 2, dy = b.top + b.height / 2 - a.top - a.height / 2;
+  fly.animate([{ transform: 'none' }, { transform: `translate(${dx}px, ${dy + 46}px) scale(.9) rotate(-4deg)`, offset: 0.7 }, { transform: `translate(${dx}px, ${dy}px) scale(.9, .12)`, opacity: 0.9 }], { duration: 520, easing: 'cubic-bezier(.3,.7,.2,1)' }).finished.catch(() => {}).then(() => { fly.remove(); if (S.tab === 'movies' && !S.locked) load(id); });
+}
+function turnDial(n) {
+  const list = shelf().length ? shelf() : c.moviesBy(db, 'all'), i = list.findIndex((m) => m.id === playing()?.id);
+  if (!list.length) return;
+  S.dial += n; load(list[((i < 0 ? 0 : i + n) + list.length) % list.length].id);
+}
+// Searching as you type. Only the newest search may fill the list.
+let asked = 0, askTimer;
+function findFilms(q) {
+  const me = asked += 1, put = (films, say) => { if (me === asked && S.sheet?.kind === 'find') { S.sheet.films = films; $('#hits').innerHTML = hitsHtml(say); } };
+  clearTimeout(askTimer);
+  if (q.trim().length < 2) { put([], ''); return; }
+  put(S.sheet.films ?? [], 'Looking for posters');
+  askTimer = setTimeout(() => phone.findFilms(q.trim()).then((films) => put(films, films.length ? '' : 'No poster found for that.'), () => put([], "Couldn't look up posters. You can still add it.")), 400);
+}
+function hitsHtml(say = '') {
+  const { films = [], f } = S.sheet, own = f.title.trim();
+  return `${films.map((m, i) => btn('pickFilm', `${posterTag(m, m.poster)}<span class="grow"><b>${esc(m.title)}</b><span class="soft">${m.year ?? ''}</span></span>`, 'found', `data-i="${i}"`)).join('')}${say ? `<p class="soft" role="status">${esc(say)}</p>` : ''}${own ? btn('pickFilm', `Add "${esc(own)}" without a poster`, 'link') : ''}`;
+}
+
 const PRINT = '<svg width="72" height="72" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M9 25a24 24 0 0 1 46 0M14 42V32a18 18 0 0 1 36 0v10M20 49V32a12 12 0 0 1 24 0v15M26 54V32a6 6 0 0 1 12 0v20M32 32v25"/></svg>';
 const lockScreen = (fresh) => `<main class="gate locked"><div class="slab ${fresh ? 'wake' : ''}"><div class="glass">
     <div class="readout"><p class="mono">${c.fmt(t, { weekday: 'long', day: 'numeric', month: 'short' })}</p><h1>LifeHub is locked</h1><svg viewBox="0 0 240 40" aria-hidden="true"><path d="M0 20C40 20 40 6 80 6S120 34 160 34 200 20 240 20"/><circle cx="80" cy="6" r="5"/><circle cx="160" cy="34" r="5"/></svg><p class="mono">${c.dayLabel(t)}</p></div>
@@ -350,14 +454,14 @@ function walkThrough(gate) {
   setTimeout(() => door.remove(), 2450); // matches `doorway` in styles.css
 }
 
-const TABS = [['line', 'Timeline'], ['goals', 'Goals'], ['people', 'People'], ['bless', 'Blessings'], ['projects', 'Projects']];
+const TABS = [['line', 'Timeline'], ['goals', 'Goals'], ['people', 'People'], ['bless', 'Blessings'], ['movies', 'Movies']];
 function render() {
   if (broken) return;
   const base = $('#base'), key = S.locked ? 'lock' : db.welcomed ? S.tab + S.view + S.goals : 'hello', same = base.dataset.key === key, top = $('#scroll')?.scrollTop ?? 0;
   base.dataset.key = key;
   if (S.locked) base.innerHTML = lockScreen(!same);
   else if (!db.welcomed) base.innerHTML = `<main class="gate start"><svg viewBox="0 0 390 300" aria-hidden="true"><g fill="none" stroke-width="30"><path d="M-40 280C190 280 160 60 430 60" stroke="#F59A2E"/><path d="M-40 310C190 310 160 90 430 90" stroke="#B9471F"/><path d="M-40 340C190 340 160 120 430 120" stroke="#7A2F17"/></g></svg><h1>One line for your whole year</h1><p>Your journal, goals and people, kept on this phone only.</p>${btn('begin', 'Start my line', 'main')}${btn('restore', 'I have a LifeHub file', 'plain')}</main>`;
-  else base.innerHTML = `${{ line: lineScreen, goals: goalsScreen, people: peopleScreen, bless: blessScreen, projects: projectsScreen }[S.tab]()}<div class="fade ${S.tab === 'line' && S.view !== 'year' ? 'tall' : ''}"></div>
+  else base.innerHTML = `${{ line: lineScreen, goals: goalsScreen, people: peopleScreen, bless: blessScreen, movies: moviesScreen, projects: projectsScreen }[S.tab]()}<div class="fade"></div>
     <nav aria-label="Main">${TABS.map(([id, l]) => btn('tab', `${icon(id)}<span>${l}</span>`, '', `data-v="${id}" ${S.tab === id ? 'aria-current="page"' : ''}`)).join('')}</nav>`;
   if (same && $('#scroll')) $('#scroll').scrollTop = top;
   move.setMotion(db.settings.motion !== false);
@@ -365,56 +469,11 @@ function render() {
   drawMap();
   drawTree();
   riffle();
+  $('#scroll')?.addEventListener('scroll', peek, { passive: true });
+  peek();
   $('.months-row [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   photos();
   renderOver();
-}
-
-// ---- The line itself, drawn from where the rows ended up on screen ----
-function drawLine() {
-  const box = $('#line');
-  if (!box) return;
-  $('svg.trace', box)?.remove();
-  const X = 30, nodes = [...box.querySelectorAll('[data-node]')].map((el) => ({ el, kind: el.dataset.node, goal: el.dataset.goal, i: Number(el.dataset.i), y: el.offsetTop + (['drift', 'check', 'nudge'].includes(el.dataset.node) ? 22 : 11) }));
-  const H = box.offsetHeight;
-  const lane = {}, out = [], dots = [];
-  const main = nodes.filter((n) => n.kind !== 'drift' && n.kind !== 'pruned' && n.kind !== 'plan');
-  // A branch leaves the line at the goal's last log and climbs to where it is now.
-  const branch = (from, x, to, color, home) => {
-    const bend = Math.min(56, Math.max(20, (from - to) / 2));
-    let d = `M${X} ${from}C${X} ${from - bend * 0.6} ${x} ${from - bend * 0.4} ${x} ${from - bend}`;
-    d += home ? `L${x} ${to + bend}C${x} ${to + bend * 0.4} ${X} ${to + bend * 0.6} ${X} ${to}` : `L${x} ${to}`;
-    out.push(`<path d="${d}" stroke="${color}" stroke-width="3"/>`);
-  };
-  const lastLog = (id) => nodes.find((n) => n.kind === 'log' && n.goal === id)?.y ?? nodes.find((n) => n.kind === 'start')?.y ?? H;
-  nodes.filter((n) => n.kind === 'drift').forEach((n, k) => {
-    const x = (lane[n.goal] = 50 + Math.min(k, 2) * 10);
-    branch(lastLog(n.goal), x, n.y, '#E8603C');
-    dots.push(`<circle cx="${x}" cy="${n.y}" r="7" fill="#E8603C"/>`);
-  });
-  for (const g of db.goals) {
-    const logs = nodes.filter((n) => n.kind === 'log' && n.goal === g.id);
-    // Times it drifted and came back stay visible as a loop.
-    for (let k = 0; g.rhythm && k + 1 < logs.length; k += 1) if (c.daysBetween(g.logs[logs[k + 1].i].d, g.logs[logs[k].i].d) >= g.rhythm) branch(logs[k + 1].y, 58, logs[k].y, '#7CC4B0', true);
-    const cut = nodes.find((n) => n.kind === 'pruned' && n.goal === g.id);
-    if (cut) { branch(Math.max(cut.y + 40, lastLog(g.id)), 58, cut.y, '#A08B6C'); dots.push(`<path d="M50 ${cut.y + 3}l16-6" stroke="#A08B6C" stroke-width="3"/>`); }
-  }
-  const ys = main.map((n) => n.y), d = move.lineD(ys, X, null);
-  const dia = (y, f) => `<path d="m${X} ${y - 9} 9 9-9 9-9-9z" fill="${f}"/>`;
-  for (const n of nodes) {
-    if (n.kind === 'today') dots.push(`<circle cx="${X}" cy="${n.y}" r="10" fill="${db.entries[t] ? '#F59A2E' : '#17100A'}" stroke="#F59A2E" stroke-width="4"/>`);
-    else if (n.kind === 'check') dots.push(`<circle cx="${X}" cy="${n.y}" r="12" fill="#F5E8CF"/><path d="M${X} ${n.y - 10}v20M${X - 8.7} ${n.y - 5}l17.4 10M${X - 8.7} ${n.y + 5}l17.4-10" stroke-width="2"/>`);
-    else if (n.kind === 'nudge') dots.push(`<circle cx="${X}" cy="${n.y}" r="9" fill="#17100A" stroke="#FFD08A" stroke-width="4"/>`);
-    else if (n.kind === 'bless') dots.push(`<circle cx="${X}" cy="${n.y}" r="8" fill="#FFD08A"/>`);
-    else if (n.kind === 'meet') dots.push(`<circle cx="${X}" cy="${n.y}" r="8" fill="#7CC4B0"/>`);
-    else if (n.kind === 'late') dots.push(`<circle cx="${X}" cy="${n.y}" r="7" fill="#17100A" stroke="#E8603C" stroke-width="3"/>`);
-    else if (n.kind === 'release') dots.push(`<path d="m${X} ${n.y - 11} 10 5.5v11l-10 5.5-10-5.5v-11z" fill="#F59A2E"/>`);
-    else if (n.kind === 'log' || n.kind === 'done') dots.push(dia(n.y, '#7CC4B0'));
-    else if (n.kind === 'plan') dots.push(`<path d="m${X} ${n.y - 8} 8 8-8 8-8-8z" fill="#17100A" stroke="#7CC4B0" stroke-width="3"/>`);
-    else if (n.kind === 'entry' || n.kind === 'start') dots.push(`<circle cx="${X}" cy="${n.y}" r="8" fill="#F5E8CF"/>`);
-  }
-  box.insertAdjacentHTML('afterbegin', `<svg class="trace" width="84" height="${H}" fill="none" stroke-linecap="round" aria-hidden="true"><path d="M${X} ${nodes[0].y}V-14" stroke="#6B563C" stroke-width="3" stroke-dasharray="3 6"/>${out.join('')}<path class="spine" d="${d}" stroke="#F59A2E" stroke-width="5"/><g stroke="#17100A" stroke-width="3">${dots.join('')}</g></svg>`);
-  move.sway($('.spine', box), ys, X, () => !!(S.j || S.sheet));
 }
 
 // Photos load only when their row comes near the screen.
@@ -423,15 +482,16 @@ const near = new IntersectionObserver((seen) => seen.forEach(async ({ isIntersec
   near.unobserve(target);
   const id = target.dataset.photo;
   if (!urls.has(id)) { const blob = await store.getPhoto(id).catch(() => null); if (blob) urls.set(id, URL.createObjectURL(blob)); }
-  if (urls.has(id)) { target.onload = () => target.closest('.sheet') || drawLine(); target.src = urls.get(id); } else target.remove();
+  if (urls.has(id)) { target.src = urls.get(id); } else target.remove();
 }), { rootMargin: '400px' });
 const photos = () => document.querySelectorAll('img[data-photo]:not([src])').forEach((el) => near.observe(el));
 
 // ---- Sheets ----
 const sheetBody = {
   entry({ d, raw, sure }) {
-    const e = db.entries[d];
-    return `<p class="mono">${c.shortDay(d)} ${c.yearOf(d)}${c.beforeLine(d) ? '' : `, day ${c.dayNo(d)}`}</p>${e.photo ? photoTag(e.photo, 'full', 'Photo from this day') : ''}<p class="read">${esc(raw ? e.raw : e.text)}</p>
+    const e = db.entries[d], all = Object.keys(db.entries).sort(), i = all.indexOf(d), go = (act, to, say) => btn('entrySheet', icon(act), 'round', `data-d="${to ?? ''}" aria-label="${say}" ${to ? '' : 'disabled'}`);
+    return `<div class="between">${btn('close', icon('x'), 'round', 'aria-label="Close"')}<span class="mono">${c.beforeLine(d) ? 'Warm-up' : `Day ${c.dayNo(d)}`}</span><div class="pair">${go('prev', all[i - 1], 'Older entry')}${go('next', all[i + 1], 'Newer entry')}</div></div>
+      <h1>${c.fmt(d, { weekday: 'long' })}<br><span class="soft">${c.fmt(d, { day: 'numeric', month: 'long', ...(c.yearOf(d) === c.yearOf(t) ? {} : { year: 'numeric' }) })}</span></h1>${e.photo ? photoTag(e.photo, 'full', 'Photo from this day') : ''}${prose(raw ? e.raw : e.text)}
       ${e.raw && e.raw !== e.text ? btn('sheet', raw ? 'Show the tidy version' : 'Show what I said', 'link', `data-k="raw" data-v="${raw ? '' : 1}"`) : ''}
       ${sure ? `<p>Delete this day? Its photo goes too.</p><div class="two">${btn('sheet', 'Keep it', 'plain', 'data-k="sure" data-v=""')}${btn('deleteEntry', 'Delete', 'danger', `data-d="${d}"`)}</div>` : `<div class="two">${btn('editEntry', 'Edit', 'plain', `data-d="${d}"`)}${btn('sheet', 'Delete', 'plain', 'data-k="sure" data-v="1"')}</div>`}`;
   },
@@ -445,10 +505,10 @@ const sheetBody = {
     return `<h2>${c.fmt(m, { month: 'long', year: 'numeric' })}</h2><div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => `<span class="mono">${x}</span>`).join('')}${days}</div>`;
   },
   drift({ id }) {
-    const g = goal(id), d = c.drift(g, t) ?? { quiet: 0 }, sat = c.nextSaturday(t);
-    return `<p class="mono">${d.moved ? `Last moved ${c.fmt(d.since, { day: 'numeric', month: 'short' })}` : 'Not started yet'}</p><h2>${esc(g.title)} is drifting</h2>
-      <p>It has been quiet for ${d.quiet} days, and you asked for a warning after ${c.rhythmName(g.rhythm)}. Put it back on the line, or drop it on purpose.</p>
-      ${btn('log', 'I did it today', 'main', `data-id="${id}"`)}${btn('plan', `Plan it for ${c.fmt(sat, { weekday: 'long' })}`, 'plain', `data-id="${id}" data-d="${sat}"`)}${btn('pruneSheet', 'Prune it', 'danger', `data-id="${id}"`)}${btn('close', 'Decide later', 'link')}`;
+    const g = goal(id), d = c.drift(g, t) ?? { quiet: 0 }, sat = c.nextSaturday(t), turn = { day: 'three days', week: 'a whole week', month: 'a whole month' }[g.every];
+    return `<p class="mono">${d.moved ? `Last moved ${c.fmt(d.since, { day: 'numeric', month: 'short' })}` : 'Not started yet'}</p><h2>${esc(g.title)} branched off</h2>
+      <p>It has been quiet for ${d.quiet} days, and ${turn} went by with nothing logged. Bring it back to the line, or drop it on purpose.</p>
+      ${btn('log', 'I did it today', 'main', `data-id="${id}"`)}${btn('plan', `Plan it for ${c.fmt(sat, { weekday: 'long' })}`, 'plain', `data-id="${id}" data-d="${sat}"`)}<div class="two">${btn('pruneSheet', 'Prune it', 'danger', `data-id="${id}"`)}${btn('goalForm', 'Change how often', 'plain', `data-id="${id}"`)}</div>${btn('close', 'Decide later', 'link')}`;
   },
   prune: ({ id }) => `<h2>Prune ${esc(goal(id).title)}?</h2><p>You're dropping it on purpose. Its history stays, and you can bring it back any time.</p><label class="field">Why? (for you, later)<textarea id="why" rows="3" maxlength="500"></textarea></label>${btn('prune', 'Prune it', 'danger', `data-id="${id}"`)}${btn('close', 'Keep it', 'plain')}`,
   goal({ id, sure }) {
@@ -512,17 +572,27 @@ const sheetBody = {
       ${btn('pickGo', g === 'new' ? 'Next' : 'Focus on this', 'main', g ? '' : 'disabled')}${btn('close', 'Leave it for now', 'plaintext center')}`;
   },
   goalForm({ f }) {
-    const areas = [...new Set([...c.AREAS, ...db.goals.map((g) => g.area).filter(Boolean)])], now = Number(f.rhythm);
-    const rhythms = c.RHYTHMS.some(([, n]) => n === now) ? c.RHYTHMS : [...c.RHYTHMS, [`${now} days`, now, '']];
+    const areas = [...new Set([...c.AREAS, ...db.goals.map((g) => g.area).filter(Boolean)])];
     const chip = (act, l, v, on, cls = '') => btn(act, esc(l), `chip ${cls}`, `data-v="${esc(v)}" aria-pressed="${on}"`);
     return `<label class="field ask">${f.id ? 'Your goal' : 'What do you want in 2027?'}<input data-f="title" value="${esc(f.title)}" maxlength="120" placeholder="Learn freestyle swimming" autocomplete="off"></label>
       ${f.err ? `<p class="hot" role="alert">${esc(f.err)}</p>` : ''}
       <p class="q">Where does it belong?</p><div class="chips">${areas.map((a) => chip('area', a, a, f.area === a)).join('')}</div>
       <p class="q">How much does it matter there?</p><div class="chips">${[1, 2, 3, 4].map((n) => chip('rank', n === 1 ? 'Most' : RANK[n], n, f.rank === n, `r${n}`)).join('')}</div>
-      ${f.auto ? '' : `<p class="q">Warn me if I forget it for</p><div class="chips">${rhythms.map(([l, n]) => chip('rhythm', l, n, now === n)).join('')}</div><p class="soft small">${rhythms.find(([, n]) => n === now)[2]}</p>`}
+      ${f.auto ? '' : `<p class="q">How often?</p><div class="chips four">${Object.entries(c.EVERY).map(([v, l]) => chip('every', l, v, f.every === v)).join('')}</div>
+      ${f.every === 'week' || f.every === 'month' ? `<div class="between"><span>Times a ${f.every}</span><div class="stepper">${btn('times', icon('minus'), 'round', `data-n="-1" aria-label="Fewer" ${f.times > 1 ? '' : 'disabled'}`)}<b>${f.times}</b>${btn('times', icon('plus'), 'round', `data-n="1" aria-label="More" ${f.times < c.TIMES_MAX[f.every] ? '' : 'disabled'}`)}</div></div>` : ''}
+      <p class="ruletext">${{ day: 'Tick it every day, on the timeline or in the log. One or two missed days are fine. It branches off after the third.', week: f.times > 1 ? `Aim for ${f.times} a week, on any days. A short week stays on the line. It branches off only when a whole week, Monday to Sunday, has none.` : 'Any day, Monday to Sunday. Miss a whole week and it branches off.', month: `${f.times > 1 ? `Aim for ${f.times} a month, on any days.` : 'Once is enough.'} More than that counts as extra. It branches off only when a whole month has none.`, none: 'No timer and no warnings. Log it whenever it moves.' }[f.every]}</p>
+      ${f.every === 'none' ? `<label class="field">Next step (optional)<input data-f="next" value="${esc(f.next)}" maxlength="120" placeholder="The next small thing" autocomplete="off"></label>` : ''}`}
       ${btn('toggleQuest', `<span class="grow"><b>Focus on it now</b><span>Fills its stop until ${c.fmt(c.quarterEnd(c.quarter(t)), { day: 'numeric', month: 'long' })}. ${c.FOCUS_MAX} goals at most</span></span><i class="switch ${f.quest ? 'on' : ''}"></i>`, `focusrow ${f.quest ? 'on' : ''}`, `role="switch" aria-checked="${!!f.quest}"`)}
       ${f.auto ? '' : f.counting ? `<div class="two"><label class="field">How many<input data-f="target" value="${f.target || ''}" inputmode="numeric" maxlength="4" placeholder="52"></label><label class="field">Of what<input data-f="unit" value="${esc(f.unit)}" maxlength="30" placeholder="posts" autocapitalize="off" autocomplete="off"></label></div>${btn('counting', "Don't count it", 'link')}` : btn('counting', 'Count it, like 52 posts', 'link')}
       ${btn('saveGoal', f.id ? 'Save changes' : 'Add goal', 'main')}`;
+  },
+  find: ({ f }) => `<h2>What did you watch?</h2><label class="field">Movie title<input data-f="title" id="filmq" value="${esc(f.title)}" placeholder="Start typing" maxlength="120" autocomplete="off"></label><div id="hits">${hitsHtml()}</div><p class="soft small">Posters come from Wikipedia. Only the title you type is sent.</p>`,
+  movie({ f, sure, m, d, day }) {
+    if (sure) return `<h2>Remove ${esc(f.title)}?</h2><p>Its rating and your line about it go too.</p>${btn('dropMovie', 'Remove', 'danger', `data-id="${f.id}"`)}${btn('sheet', 'Keep it', 'plain', 'data-k="sure" data-v=""')}`;
+    return `<div class="withposter">${posterTag({ ...f, title: f.title }, f.poster)}<div>${f.year ? `<p class="mono">${f.year}</p>` : ''}<h2>${esc(f.title)}</h2>${btn('ownCover', f.photo || f.poster ? 'Change picture' : 'Add a picture', 'link')}</div></div>
+      <p class="label">Your rating</p><div class="rate">${[1, 2, 3, 4, 5].map((i) => btn('rateMovie', star(38), i <= f.r ? 'on' : '', `data-v="${i}" aria-label="${i} out of 5" aria-pressed="${f.r === i}"`)).join('')}</div>
+      <p class="label">When did you watch it?</p><div class="chips four">${[['today', 'Today'], ['yesterday', 'Yesterday'], ['pick', d && day === 'pick' ? c.fmt(d, { day: 'numeric', month: 'short', year: c.yearOf(d) === c.yearOf(t) ? undefined : 'numeric' }) : 'Another day'], ['never', "Can't remember"]].map(([v, l]) => btn('movieDay', l, 'chip', `data-v="${v}" aria-pressed="${day === v}"`)).join('')}</div>${day === 'pick' ? calendar(m, d, null, t) : ''}
+      <label class="field">One line about it (optional)<input data-f="say" value="${esc(f.say)}" maxlength="300" autocomplete="off"></label>${btn('saveMovie', f.id ? 'Save changes' : 'Add movie', 'main', f.r ? '' : 'disabled')}${f.id ? btn('sheet', 'Remove this movie', 'link', 'data-k="sure" data-v="1"') : ''}`;
   },
   projectForm: ({ f, sure }) => (sure ? `<h2>Remove ${esc(f.name)}?</h2><p>It leaves this list. The GitHub repo isn't touched.</p>${btn('deleteProject', 'Remove it', 'danger', `data-id="${f.id}"`)}${btn('sheet', 'Keep it', 'plain', 'data-k="sure" data-v=""')}`
     : `<h2>${f.id ? 'Edit project' : 'New project'}</h2><label class="field">Name<input data-f="name" value="${esc(f.name)}" maxlength="60" autocomplete="off"></label>
@@ -537,12 +607,13 @@ const sheetBody = {
       ${btn('toggleRemind', `<span class="grow">Nightly reminder</span><i class="switch ${s.remind ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${s.remind}"`)}
       ${s.remind ? `<label class="field">Remind me at<input id="time" type="time" value="${esc(s.time)}"></label>` : ''}
       ${btn('toggleLock', `<span class="grow">Lock with fingerprint<span class="soft">Writing tonight still works without it</span></span><i class="switch ${s.lock ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${s.lock}"`)}
-      ${btn('toggleMotion', `<span class="grow">Gentle motion<span class="soft">The line sways, friends circle, the tree turns, the lock opens a door</span></span><i class="switch ${s.motion !== false ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${s.motion !== false}"`)}
+      ${btn('toggleMotion', `<span class="grow">Gentle motion<span class="soft">The line glows and moves, friends circle, the tree turns, the lock opens a door</span></span><i class="switch ${s.motion !== false ? 'on' : ''}"></i>`, 'option', `role="switch" aria-checked="${s.motion !== false}"`)}
+      ${btn('toProjects', `<span class="grow">Projects<span class="soft">${db.projects.length} case ${db.projects.length === 1 ? 'file' : 'files'}</span></span>${icon('next', 20)}`, 'option')}
       <p class="label">I talk in</p><div class="chips">${[['en-US', 'English'], ['ms-MY', 'Malay']].map(([v, l]) => btn('lang', l, 'chip', `data-v="${v}" aria-pressed="${s.lang === v}"`)).join('')}</div>
       <label class="field">Gemini key for a better tidy-up (optional)<input id="key" type="password" value="${esc(phone.aiKey())}" autocomplete="off" spellcheck="false"></label>
       <p class="soft small">Without a key, tidying happens on this phone. With one, what you say in the journal and check-ins is sent to Google, and on its free plan Google may use them to improve its products.</p>
       <h2 class="part">Backup</h2><p class="${S.backupErr ? 'hot' : 'soft'}">${S.backupErr ? `The last backup failed: ${esc(S.backupErr)}` : phone.isNative() ? `Saved to Documents/LifeHub on this phone after every change${at ? `. Last one ${ago(at)}` : ''}. Send a copy to Google Drive now and then, in case you lose the phone.` : 'Download a copy now and then.'}</p>
-      ${btn('share', 'Send a backup', 'main')}${btn('restore', 'Restore from a file', 'plain')}<p class="soft small">To restore, pick the .json file and the photos together. Nothing already here is removed. The same button adds friends and blessings from a LifeHub file. Backup files aren't locked, so keep them somewhere private.</p>`;
+      ${btn('share', 'Send a backup', 'main')}${btn('restore', 'Restore from a file', 'plain')}<p class="soft small">To restore, pick the .json file and the photos together. Nothing already here is removed. The same button adds friends, blessings and movies from a LifeHub file. Backup files aren't locked, so keep them somewhere private.</p>`;
   },
 };
 
@@ -604,7 +675,7 @@ function renderOver() {
     return;
   }
   over.innerHTML = S.j ? `<div class="journal ${S.j.check ? 'checkin' : ''} ${fresh && !S.j.q ? 'rise' : ''}" role="dialog" aria-modal="true" aria-label="${S.j.check ? 'Check-in' : 'Journal'}" tabindex="-1">${journalHtml()}</div>`
-    : key.startsWith('file') ? fileHtml(db.projects.find((p) => p.id === S.file), fresh && !S.filed && move.moving()) : key ? `<button class="scrim" data-act="close" aria-label="Close"></button><div class="sheet ${fresh ? 'rise' : ''}" role="dialog" aria-modal="true" tabindex="-1"><span class="grab"></span>${sheetBody[S.sheet.kind](S.sheet)}</div>` : '';
+    : key.startsWith('file') ? fileHtml(db.projects.find((p) => p.id === S.file), fresh && !S.filed && move.moving()) : key ? `<button class="scrim" data-act="close" aria-label="Close"></button><div class="sheet ${S.sheet.kind === 'entry' ? 'reader' : ''} ${fresh ? 'rise' : ''}" role="dialog" aria-modal="true" tabindex="-1"><span class="grab"></span>${sheetBody[S.sheet.kind](S.sheet)}</div>` : '';
   if (key.startsWith('file')) S.filed = true;
   $('#base').inert = !!key;
   if (fresh && key) $('[role=dialog]', over).focus({ preventScroll: true });
@@ -749,7 +820,7 @@ async function saveEntry() {
   if (old?.photo && old.photo !== photo) store.dropPhoto(old.photo).catch(() => {});
   localStorage.removeItem('lh.draft');
   S.j = null;
-  if (!j.edit) Object.assign(S, { tab: 'line', view: 'line' });
+  if (!j.edit) Object.assign(S, { tab: 'line', view: 'line', day: j.d < t ? j.d : null });
   db.welcomed = true;
   await commit(j.edit ? 'Changes saved' : c.beforeLine(j.d) ? (j.d === t ? 'Tonight is written' : `${c.fmt(j.d, { weekday: 'long' })} is written`) : `Day ${c.dayNo(j.d)} is on the line`);
   const glad = !j.edit && db.settings.suggest && !S.locked && c.gladLine(j.text);
@@ -786,8 +857,20 @@ function focusFull(id) {
   return full;
 }
 const on = {
-  tab: ({ v }) => { S.tab = v; render(); $('#scroll').scrollTop = 0; if (v === 'projects') readGithub(); },
-  view: ({ v }) => { S.view = v; S.shown = 60; render(); },
+  tab: ({ v }) => { if (v === 'line') { S.day = null; S.view = 'line'; } S.tab = v; render(); $('#scroll').scrollTop = 0; if (v === 'movies') $('#tube').classList.add('on'); },
+  view: ({ v }) => { S.view = v; S.shown = 60; render(); $('#scroll').scrollTop = 0; },
+  toLog: () => { Object.assign(S, { tab: 'goals', goals: 'log' }); render(); $('#scroll').scrollTop = 0; },
+  hop: ({ n }) => monitor.goTo(c.daysBetween(c.lineFrom(db), dayShown()) + Number(n)),
+  today: () => monitor.goTo(c.daysBetween(c.lineFrom(db), t)),
+  // One tap logs a day, another takes it back.
+  tickDay: ({ id, d = t }) => {
+    const g = goal(id), had = g.logs.some((l) => l.d === d), was = c.drift(g, t);
+    change(had ? 'Log removed' : was ? `${g.title} is back on the line` : `${g.title} logged`, () => {
+      const x = goal(id);
+      if (had) x.logs = x.logs.filter((l) => l.d !== d); else { x.logs.push({ d, n: '' }); x.logs.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)); if (d === t) x.plan = null; }
+      if (x.target) x.done = x.logs.length >= x.target ? x.done ?? t : null;
+    });
+  },
   goalsView: ({ v }) => { S.goals = v; S.look = null; render(); $('#scroll').scrollTop = 0; },
   older: () => { S.shown += 120; render(); },
   settings: () => show('settings'),
@@ -865,7 +948,7 @@ const on = {
     if (already) { render(); seen(); toast(`${old.title} is already in focus`); return; }
     change(`Focusing on ${old?.title ?? title}`, () => {
       if (p.out) goal(p.out).quest = null;
-      if (old) goal(id).quest = quest; else db.goals.push(c.cleanGoal({ id, title, area: p.area, rank: openGoals(p.area).length ? 0 : 1, rhythm: 14, start: t, logs: [], quest }));
+      if (old) goal(id).quest = quest; else db.goals.push(c.cleanGoal({ id, title, area: p.area, rank: openGoals(p.area).length ? 0 : 1, every: 'week', times: 1, start: t, logs: [], quest }));
     }).then(seen);
   },
   // Goals
@@ -880,12 +963,12 @@ const on = {
   unlog: ({ id, i }) => change('Log removed', () => { const g = goal(id); g.logs.splice(Number(i), 1); if (g.target && g.logs.length < g.target) g.done = null; }),
   tick: ({ id }) => { const was = c.isDone(goal(id)); if (was && !goal(id).done) return show('goal', { id }); S.sheet = null; return change(was ? 'Back on the map' : `${goal(id).title} is done`, () => { goal(id).done = was ? null : t; }); },
   plan: ({ id, d }) => { S.sheet = null; change(`Planned for ${c.fmt(d, { weekday: 'long' })}`, () => { goal(id).plan = d; }); },
-  prune: ({ id }) => { const why = $('#why').value.trim(); S.sheet = null; change('Pruned', () => { Object.assign(goal(id), { pruned: { d: t, why }, plan: null }); }); },
+  prune: async ({ id }) => { const why = $('#why').value.trim(); S.sheet = null; renderOver(); const ms = monitor.dissolve(id); if (ms) await new Promise((ok) => setTimeout(ok, ms)); if (!goal(id)) return; change('Pruned', () => { Object.assign(goal(id), { pruned: { d: t, why }, plan: null }); }); },
   revive: ({ id }) => { S.sheet = null; change('Back on the line', () => { Object.assign(goal(id), { pruned: null, revived: t }); }); },
   deleteGoal: ({ id }) => { S.sheet = null; change('Goal deleted', () => { db.goals = db.goals.filter((g) => g.id !== id); }); },
   goalForm: ({ id, area = '' }) => {
     const g = id && goal(id);
-    show('goalForm', { f: g ? { ...g, quest: g.quest === c.quarter(t), counting: g.target > 0 } : { title: '', area: area === 'Other' ? '' : area, rank: area ? 1 : 0, target: '', unit: '', rhythm: 14, quest: false, counting: false } });
+    show('goalForm', { f: g ? { ...g, quest: g.quest === c.quarter(t), counting: g.target > 0 } : { title: '', area: area === 'Other' ? '' : area, rank: area ? 1 : 0, target: '', unit: '', every: 'week', times: 1, next: '', quest: false, counting: false } });
   },
   focus: ({ id }) => {
     const g = goal(id), on = inFocus(g);
@@ -894,14 +977,15 @@ const on = {
     change(on ? 'Out of focus' : `Focusing on ${g.title}`, () => { goal(id).quest = on ? null : c.quarter(t); });
   },
   counting: () => { const f = form(); f.counting = !f.counting; if (!f.counting) f.target = ''; renderOver(); },
-  rhythm: ({ v }) => { form().rhythm = v; renderOver(); },
+  every: ({ v }) => { Object.assign(form(), { every: v, times: 1 }); renderOver(); },
+  times: ({ n }) => { form().times += Number(n); renderOver(); },
   area: ({ v }) => { form().area = form().area === v ? '' : v; renderOver(); },
   rank: ({ v }) => { form().rank = form().rank === Number(v) ? 0 : Number(v); renderOver(); },
   toggleQuest: () => { if (!form().quest && focusFull(form().id)) return; form().quest = !form().quest; renderOver(); },
   saveGoal: () => {
     const f = form(), n = (v) => Number.parseInt(v, 10) || 0;
     if (!f.title.trim()) { f.err = 'Give the goal a name first'; renderOver(); return; }
-    const old = f.id && goal(f.id), next = { title: f.title.trim(), area: f.area ?? '', rank: f.rank ?? 0, target: f.counting ? n(f.target) : f.auto ? f.target : 0, unit: f.unit.trim() || 'times', rhythm: n(f.rhythm), quest: f.quest ? c.quarter(t) : old && old.quest !== c.quarter(t) ? old.quest : null };
+    const old = f.id && goal(f.id), next = { title: f.title.trim(), area: f.area ?? '', rank: f.rank ?? 0, target: f.counting ? n(f.target) : f.auto ? f.target : 0, unit: f.unit.trim() || 'times', every: f.every, times: f.times, next: f.every === 'none' ? f.next.trim() : '', quest: f.quest ? c.quarter(t) : old && old.quest !== c.quarter(t) ? old.quest : null };
     S.sheet = null;
     change('Goal saved', () => { if (old) Object.assign(goal(f.id), next); else db.goals.push(c.cleanGoal({ id: c.uid(), start: t, logs: [], ...next })); });
   },
@@ -932,7 +1016,7 @@ const on = {
     await commit(`${name} removed`);
     if (photo) store.dropPhoto(photo).catch(() => {});
   },
-  meetForm: ({ id }) => { const g = outingGoal(); show('meetForm', { who: id ? [id] : [], day: 'today', d: t, m: firstOf(t), f: { what: '', goal: !!g && !g.logs.some((l) => l.d.slice(0, 7) === t.slice(0, 7)) } }); },
+  meetForm: ({ id }) => { const g = outingGoal(); show('meetForm', { who: id ? [id] : [], day: 'today', d: t, m: firstOf(t), f: { what: '', goal: !!g } }); },
   meetDay: ({ v }) => { Object.assign(S.sheet, { day: v, d: v === 'yesterday' ? c.addDays(t, -1) : t, m: firstOf(t) }); renderOver(); },
   calMonth: ({ d }) => { S.sheet.m = d; renderOver(); },
   calDay: ({ d }) => { S.sheet.d = d; renderOver(); },
@@ -1000,7 +1084,37 @@ const on = {
   },
   dropBless: ({ id }) => { S.sheet = null; change('Blessing removed', () => { db.blessings = db.blessings.filter((b) => b.id !== id); }); },
   toggleSuggest: () => { db.settings.suggest = !db.settings.suggest; commit(); },
-  // Projects
+  // Movies
+  shelf: ({ v }) => { S.shelf = v; render(); },
+  play: ({ id }) => play(id),
+  dial: () => { if (!spun) turnDial(1); },
+  recall: ({ id }) => { Object.assign(S, { tab: 'movies', movie: id, shelf: 'all' }); render(); $('#scroll').scrollTop = 0; $('#tube').classList.add('on'); },
+  thatDay: () => { Object.assign(S, { day: playing().d, tab: 'line', view: 'line' }); render(); $('#scroll').scrollTop = 0; },
+  addMovie: () => { show('find', { f: { title: '' } }); $('#filmq').focus(); },
+  pickFilm: ({ i }) => { const s = S.sheet, film = i === undefined ? { title: s.f.title.trim(), year: null, poster: '' } : s.films[i]; asked += 1; show('movie', { day: 'today', d: t, m: firstOf(t), f: { ...film, r: 0, say: '', photo: null } }); },
+  movieSheet: ({ id }) => { const m = db.movies.find((x) => x.id === id); show('movie', { id, day: !m.d ? 'never' : m.d === t ? 'today' : m.d === c.addDays(t, -1) ? 'yesterday' : 'pick', d: m.d ?? t, m: firstOf(m.d ?? t), f: { ...m } }); },
+  movieDay: ({ v }) => { Object.assign(S.sheet, { day: v, d: v === 'yesterday' ? c.addDays(t, -1) : v === 'today' ? t : S.sheet.d }); renderOver(); },
+  rateMovie: ({ v }) => { form().r = Number(v); renderOver(); },
+  ownCover: () => $('#cover').click(),
+  saveMovie: async () => {
+    const s = S.sheet, { f } = s, old = f.id && db.movies.find((x) => x.id === f.id);
+    if (!f.r || s.saving) return;
+    s.saving = true;
+    let { photo } = f, missed = false;
+    if (f.poster) { // the picture is copied onto the phone, so the tape still has its label offline
+      try { const blob = await store.shrink(f.blob ?? await phone.getPoster(f.poster)); photo = `m-${c.uid()}`; await store.putPhoto(photo, blob); } catch { missed = true; photo = f.photo; }
+    }
+    const next = c.cleanMovie({ ...f, id: old ? f.id : c.uid(), photo, d: s.day === 'never' ? null : s.d, at: old?.at ?? Date.now() });
+    if (S.sheet === s) S.sheet = null;
+    Object.assign(S, { tab: 'movies', movie: next.id, shelf: 'all' });
+    await change(missed ? "Saved, but its poster didn't load. Try Edit this, Change picture" : old ? 'Saved' : next.d && next.d >= c.lineFrom(db) ? 'Added here and to that day' : 'Added', () => { if (old) Object.assign(db.movies.find((x) => x.id === f.id), next); else db.movies.push(next); });
+    if (old?.photo && old.photo !== photo) store.dropPhoto(old.photo).catch(() => {});
+    if (!old) { $('#scroll').scrollTop = 0; monitor.snow($('#snow')); }
+  },
+  dropMovie: async ({ id }) => { S.sheet = null; await change('Movie removed', () => { db.movies = db.movies.filter((m) => m.id !== id); }); },
+  // Projects, opened from Settings
+  toProjects: () => { S.sheet = null; S.tab = 'projects'; render(); $('#scroll').scrollTop = 0; readGithub(); },
+  leaveProjects: () => on.tab({ v: 'line' }),
   filter: ({ v }) => { S.filter = v; render(); },
   openFile: ({ id }) => { S.file = id; S.filed = false; renderOver(); },
   closeFile: () => {
@@ -1010,7 +1124,6 @@ const on = {
     box.classList.remove('opening'); box.classList.add('closing');
     setTimeout(renderOver, 260);
   },
-  toProject: ({ name }) => { Object.assign(S, { tab: 'projects', filter: 'All', file: db.projects.find((p) => p.name === name)?.id ?? null, filed: false }); render(); },
   readGithub: () => readGithub(true),
   projectForm: ({ id }) => show('projectForm', { f: id ? { ...db.projects.find((p) => p.id === id) } : { name: '', repo: '', status: 'Building', next: '', v: '' } }),
   status: ({ v }) => { form().status = v; renderOver(); },
@@ -1046,10 +1159,16 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (el && !el.disabled) on[el.dataset.act]?.({ ...el.dataset });
 });
-swipe({ page: '#scroll', skip: 'input:focus, textarea:focus, canvas, .months-row, .years', parts: () => document.querySelectorAll('#scroll'), still: () => !move.moving() });
+swipe({ page: '#scroll', skip: 'input:focus, textarea:focus, canvas, .mon, .knob, .months-row, .years', parts: () => document.querySelectorAll('#scroll'), still: () => !move.moving() });
+// The dial: turn it a notch either way, or tap it for the next tape.
+let grip = null, spun = false;
+document.addEventListener('pointerdown', (e) => { spun = false; grip = e.target.closest?.('#knob:not(:disabled)') ? e.clientX - e.clientY : null; });
+document.addEventListener('pointermove', (e) => { if (grip === null) return; const d = e.clientX - e.clientY - grip; if (Math.abs(d) > 34) { grip = null; spun = true; turnDial(Math.sign(d)); } });
+for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, () => { grip = null; });
 document.addEventListener('input', (e) => {
   const { id, value } = e.target, f = e.target.dataset.f;
   if (f) { form()[f] = value; }
+  if (id === 'filmq') findFilms(value);
   if (id === 'text') { S.j.text = value; keepDraft(); if (!S.j.check) $('[data-act=saveEntry]').disabled = !value.trim(); }
   if (id === 'q') { S.q = value; $('#found').innerHTML = foundHtml(); photos(); }
 });
@@ -1059,6 +1178,7 @@ document.addEventListener('change', async (e) => {
   if (id === 'key') { phone.setAiKey(value); toast(value.trim() ? 'Gemini tidy is on' : 'Tidying stays on this phone'); }
   if (id === 'gallery' || id === 'camera') { const [file] = files; e.target.value = ''; pickPhoto(file); }
   if (id === 'face') { const [file] = files; e.target.value = ''; setFace(file); }
+  if (id === 'cover') { const [file] = files; e.target.value = ''; if (file && S.sheet?.kind === 'movie') { Object.assign(form(), { blob: file, poster: URL.createObjectURL(file) }); renderOver(); } }
   if (id === 'place' || id === 'pname') {
     const p = c.person(db, S.sheet?.id), v = value.trim();
     if (!p || (id === 'pname' && !v)) return;
@@ -1138,9 +1258,10 @@ document.addEventListener('visibilitychange', () => {
   t = c.today();
   if (db.settings.lock && left && Date.now() - left > 60000 && !S.locked) { S.locked = true; S.sheet = null; S.full = false; S.file = null; if (S.j?.check) { if (S.j.step === 'talk') on.closeJournal(); S.j = null; } if (S.j?.edit) S.j = null; render(); askSoon(); return; }
   refreshNudge();
+  S.day = null;
   if (!S.j && !S.sheet) render();
   phone.schedule(db).catch(() => {});
-  readGithub();
+  if (S.tab === 'projects') readGithub();
 });
 
 try {
@@ -1159,7 +1280,6 @@ try {
   phone.updateWidget(db);
   if ((await phone.launchedFor()) === 'talk') openJournal(t);
   else if (S.locked) askSoon();
-  readGithub();
 } catch (e) {
   broken = true;
   $('#base').innerHTML = `<main class="gate"><h1>LifeHub couldn't open your data</h1><p>Nothing has been changed. Close the app and open it again. If this keeps happening, your last copy is in Documents/LifeHub.</p><p class="soft">${esc(e?.message)}</p></main>`;

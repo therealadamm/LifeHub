@@ -1,5 +1,5 @@
 // Everything lives on this phone: text and photos in IndexedDB, plus a copy in Documents/LifeHub after every change.
-import { EMPTY, exportFile, photoIds } from './core.js';
+import { EMPTY, exportFile, photoIds, upgrade } from './core.js';
 import { native, isNative } from './phone.js';
 
 const open = new Promise((ok, no) => {
@@ -22,7 +22,10 @@ export async function load() {
   navigator.storage?.persist?.();
   const saved = await run('kv', 'readonly', (s) => s.get('db'));
   const fresh = EMPTY();
-  return saved ? { ...fresh, ...saved, settings: { ...fresh.settings, ...saved.settings } } : fresh;
+  if (!saved) return fresh;
+  // The data exactly as the older version left it, kept once, before anything new is saved over it.
+  if (!saved.movies) await run('kv', 'readwrite', (s) => s.put(saved, 'before-across')).catch(() => {});
+  return upgrade({ ...fresh, ...saved, settings: { ...fresh.settings, ...saved.settings } });
 }
 export const save = (db) => run('kv', 'readwrite', (s) => s.put(db, 'db'));
 export const getPhoto = (id) => run('photos', 'readonly', (s) => s.get(id));

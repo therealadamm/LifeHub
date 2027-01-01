@@ -1,4 +1,4 @@
-// Everything that moves: the swaying line, the slow orbit and the 3D tree. Drawing only, no data is changed here.
+// Everything that moves: the shared clock, the slow orbit and the 3D tree. Drawing only, no data is changed here.
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let allowed = true;
 export const setMotion = (on) => { allowed = on; };
@@ -17,44 +17,6 @@ function tick(now) {
 function wake() { if (!frame && jobs.size && !document.hidden) frame = requestAnimationFrame(tick); }
 export function run(key, job) { if (job) jobs.set(key, job); else jobs.delete(key); last = performance.now(); wake(); }
 document.addEventListener('visibilitychange', () => { last = performance.now(); wake(); });
-
-// ---- The line: the bends between dots breathe left and right. The dots stay put. ----
-export function lineD(ys, X, time) {
-  let d = `M${X} ${ys[0]}`;
-  for (let k = 1; k < ys.length; k += 1) {
-    const a = ys[k - 1], b = ys[k], m = (b - a) / 2, rest = k % 2 ? 7 : -7;
-    const s = time === null ? rest : rest * (0.35 + 0.65 * Math.cos(time * 0.9 + k * 0.7)) + 5 * Math.sin(time * 0.6 + k * 1.1);
-    d += `C${(X + s).toFixed(1)} ${(a + m * 0.7).toFixed(1)} ${(X + s).toFixed(1)} ${(b - m * 0.7).toFixed(1)} ${X} ${b}`;
-  }
-  return d;
-}
-export function sway(path, ys, X, still) {
-  if (!path || ys.length < 2 || !moving()) { run('line', null); return; }
-  const scroll = path.closest('.scroll'), box = path.closest('.line');
-  let skip = 0;
-  run('line', (time) => {
-    if (!path.isConnected) return false;
-    if (still() || (skip = !skip)) return true; // 30 frames a second is plenty for this
-    // Only the stretch on screen moves, however long the year gets.
-    const top = scroll.scrollTop - box.offsetTop - 200, end = top + scroll.clientHeight + 400;
-    let i = 0, j = ys.length - 1;
-    while (i < j - 1 && ys[i + 1] < top) i += 1;
-    while (j > i + 1 && ys[j - 1] > end) j -= 1;
-    const all = lineParts(ys, X, time, i, j);
-    path.setAttribute('d', all);
-    return true;
-  });
-}
-function lineParts(ys, X, time, i, j) {
-  let d = `M${X} ${ys[0]}`;
-  for (let k = 1; k < ys.length; k += 1) {
-    const a = ys[k - 1], b = ys[k];
-    if (k <= i || k > j) { d += `L${X} ${b}`; continue; } // off screen
-    const m = (b - a) / 2, rest = k % 2 ? 7 : -7, s = rest * (0.35 + 0.65 * Math.cos(time * 0.9 + k * 0.7)) + 5 * Math.sin(time * 0.6 + k * 1.1);
-    d += `C${(X + s).toFixed(1)} ${(a + m * 0.7).toFixed(1)} ${(X + s).toFixed(1)} ${(b - m * 0.7).toFixed(1)} ${X} ${b}`;
-  }
-  return d;
-}
 
 // ---- The orbit is CSS. This keeps it from jumping back whenever the screen is drawn again. ----
 export const ORBIT = 160; // seconds for one turn

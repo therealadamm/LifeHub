@@ -51,12 +51,32 @@ export function yearStats(entries, y, t) {
 }
 
 // ---- Goals ----
-// How long a goal can stay quiet before the app warns. A month gets a few spare days, so 1 Jan then 4 Feb is fine.
-export const RHYTHMS = [
-  ['1 week', 7, 'For things you do a few times a week, like workouts'], ['2 weeks', 14, 'For weekly things, like a Medium post'],
-  ['1 month', 35, 'For monthly things, like treating your family. You get a few spare days'], ['Never warn me', 0, 'For things that happen once, like getting a credit card'],
-];
-export const rhythmName = (n) => RHYTHMS.find(([, d]) => d === n)?.[0] ?? `${n} days`;
+// Every goal has a turn: a day, a week, a month, or none at all. It branches off when a whole turn goes by with nothing logged.
+// Days are short turns, so a daily goal gets two missed days and branches off on the third.
+export const EVERY = { day: 'Daily', week: 'Weekly', month: 'Monthly', none: 'Anytime' };
+export const TIMES_MAX = { day: 1, week: 7, month: 31, none: 1 };
+export const weekStart = (d) => addDays(d, -((new Date(utc(d)).getUTCDay() + 6) % 7));
+export const monthStart = (d) => `${d.slice(0, 7)}-01`;
+export const monthEnd = (d) => addDays(monthStart(addDays(monthStart(d), 32)), -1);
+// Goals from before there were turns only had a number of quiet days (`rhythm`). Their own words say more than the number.
+export function everyOf(g) {
+  if (Object.hasOwn(EVERY, g.every ?? '')) return g.every;
+  const words = `${g.title ?? ''} ${g.unit ?? ''}`, days = Number(g.rhythm) || 0, per = (w) => new RegExp(`\\b(?:a|per|every|each|once a)\\s+${w}\\b|/\\s*${w}\\b|\\b${w}ly\\b`, 'i').test(words);
+  if (g.auto) return 'day';
+  if (!days || /\bHCIA\b/i.test(words)) return 'none';
+  if (per('day') || /\b(everyday|daily)\b/i.test(words)) return 'day';
+  return per('month') ? 'month' : per('week') ? 'week' : days <= 3 ? 'day' : days <= 20 ? 'week' : 'month';
+}
+export function timesOf(g, every = everyOf(g)) {
+  const said = g.times ?? (every === 'week' || every === 'month' ? `${g.title ?? ''}`.match(/\b(\d{1,2})\s*(?:x|times)\b/i)?.[1] : 1);
+  return Math.min(TIMES_MAX[every], Math.max(1, Math.floor(Number(said)) || 1));
+}
+// Brings saved data from an older version up to date. Only adds what is missing.
+export function upgrade(db) {
+  for (const g of db.goals) { const every = everyOf(g); Object.assign(g, { times: timesOf(g, every), every, next: g.next ?? '' }); }
+  db.movies ??= [];
+  return db;
+}
 export const FOCUS_MAX = 3;
 const lastLog = (g) => g.logs.reduce((m, l) => (l.d > m ? l.d : m), '');
 // The Journal goal counts itself from the entries; every other goal counts its logs.
@@ -75,13 +95,37 @@ export function byArea(goals) {
 }
 const max = (...a) => a.reduce((m, x) => (x && x > m ? x : m), '');
 
-// Drifting = more quiet days than the goal's own rhythm allows. The app decides this; only the user prunes.
+// Has a whole turn gone by? `since` is the last log, or the day the goal began if `moved` is false.
+function turnMissed(every, since, moved, t) {
+  if (every === 'day') return daysBetween(since, t) - (moved ? 1 : 0) >= 3;
+  if (every === 'none') return false;
+  const last = every === 'week' ? addDays(weekStart(t), -7) : monthStart(addDays(monthStart(t), -1));
+  return moved ? since < last : since <= last;
+}
+// Drifting = a whole turn with nothing logged. The app decides this; only the user prunes.
 export function drift(g, t) {
-  if (g.pruned || g.auto || isDone(g) || !g.rhythm) return null;
+  if (g.pruned || g.auto || isDone(g)) return null;
   if (g.plan && g.plan >= t) return null;
-  const since = max(lastLog(g), g.start, g.revived, LINE_START);
-  const quiet = daysBetween(since, t);
-  return quiet >= g.rhythm ? { quiet, since, moved: !!lastLog(g) } : null;
+  const log = lastLog(g), since = max(log, g.start, g.revived, LINE_START), moved = !!log && log === since;
+  return turnMissed(g.every, since, moved, t) ? { quiet: daysBetween(since, t), since, moved: !!log } : null;
+}
+// Where a goal stands in its turn: how many are logged, how many days are left, and whether to ask about it today.
+export function turnOf(g, t) {
+  const from = g.every === 'week' ? weekStart(t) : g.every === 'month' ? monthStart(t) : t, end = g.every === 'week' ? addDays(from, 6) : g.every === 'month' ? monthEnd(t) : t;
+  const n = g.logs.filter((l) => l.d >= from && l.d <= t).length, left = daysBetween(t, end), today = g.logs.some((l) => l.d === t), need = g.times - n;
+  const open = !g.pruned && !g.auto && !isDone(g) && !drift(g, t) && !(g.start > t);
+  const due = open && (g.every === 'day' || (g.every === 'week' && (today || (need > 0 && left <= need))) || (g.every === 'month' && (today || (need > 0 && left < 7))));
+  return { n, left, today, due };
+}
+// The stretches a goal spent off the line, for drawing. `b` is the day it came back, or null if it's still out.
+export function branches(g, t) {
+  if (g.auto) return [];
+  const first = max(g.start, LINE_START), days = [...new Set(g.logs.map((l) => l.d))].filter((d) => d > first && d <= t).sort(), out = [];
+  let a = first, moved = g.logs.some((l) => l.d === first);
+  for (const b of days) { if (turnMissed(g.every, a, moved, addDays(b, -1))) out.push({ a, b }); a = b; moved = true; }
+  const now = drift(g, t);
+  if (now) out.push({ a: now.since, b: null });
+  return out;
 }
 export const nextSaturday = (t) => { const w = new Date(utc(t)).getUTCDay(); return addDays(t, (6 - w + 7) % 7 || 7); };
 
@@ -162,35 +206,62 @@ export function orbit(db, t, W = 372, H = 440) {
 
 // ---- Blessings ----
 export const blessYears = (db) => [...new Set(db.blessings.map((b) => b.y))].sort((a, b) => a - b);
+// One good thing comes back each Sunday.
+export const blessDue = (t) => new Date(utc(t)).getUTCDay() === 0;
 export const blessOf = (db, t) => (db.blessings.length ? db.blessings[(Math.imul(daysBetween('2020-01-01', t), 2654435761) >>> 0) % db.blessings.length] : null);
 const GLAD = /\b(happy|grateful|thankful|blessed|alhamdulillah|syukur|laughed|laughing|proud|finally|first time|loved?|amazing|best|won|passed|fun|enjoyed|gembira|seronok|bangga|menang|lulus|best gila)\b/gi;
 export function gladLine(text) {
   const all = (text.match(/[^.!?\n]+[.!?]?/g) ?? []).map((x) => x.trim()).filter((x) => x.length > 11 && x.length < 160).map((x) => ({ x, n: x.match(GLAD)?.length ?? 0 }));
   return all.sort((a, b) => b.n - a.n)[0]?.n ? all[0].x.replace(/[.]$/, '') : '';
 }
-// ---- Timeline, newest first ----
-export function timeline(db, t) {
-  const rows = [];
-  for (const [d, e] of Object.entries(db.entries)) if (d !== t) rows.push({ kind: 'entry', d, e });
-  for (const ev of Object.values(db.events)) rows.push({ kind: 'release', d: ev.d, name: ev.name, v: ev.v });
-  for (const g of db.goals) {
-    g.logs.forEach((l, i) => rows.push({ kind: 'log', d: l.d, g, i, n: i + 1, note: l.n }));
-    if (g.pruned) rows.push({ kind: 'pruned', d: g.pruned.d, g });
-    if (g.done) rows.push({ kind: 'done', d: g.done, g });
-  }
-  for (const m of db.meets) rows.push({ kind: 'meet', d: m.d, m });
-  if (t >= LINE_START) rows.push({ kind: 'start', d: LINE_START });
-  const rank = { done: 0, pruned: 1, log: 2, meet: 2.5, release: 3, entry: 4, start: 5 };
-  rows.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : rank[a.kind] - rank[b.kind] || (b.i ?? 0) - (a.i ?? 0)));
-  const y = addDays(t, -1);
-  // Only offer yesterday once the journal is in use.
-  const late = canWrite(db.entries, y, t) && Object.keys(db.entries).length ? [{ kind: 'late', d: y }] : [];
-  const side = db.goals.map((g) => ({ g, drift: drift(g, t) })).filter((x) => x.drift).map((x) => ({ kind: 'drift', d: t, ...x }));
-  const plans = db.goals.filter((g) => !g.pruned && !isDone(g) && g.plan && g.plan >= t).sort((a, b) => (a.plan < b.plan ? -1 : 1)).map((g) => ({ kind: 'plan', d: t, g }));
-  const ask = nudged(db, t), bless = blessOf(db, t);
-  const meetups = db.people.filter((p) => p.plan && p.plan >= addDays(t, -2)).sort((a, b) => (a.plan < b.plan ? -1 : 1)).map((p) => ({ kind: 'meetplan', d: t, p }));
-  return [{ kind: 'today', d: t }, ...(checkDue(db, t) ? [{ kind: 'check', d: t }] : []), ...(ask ? [{ kind: 'nudge', d: t, p: ask }] : []), ...(bless ? [{ kind: 'bless', d: t, b: bless }] : []), ...meetups, ...side, ...plans, ...late, ...rows];
+// ---- The timeline: one day at a time ----
+// The line begins on 1 January, or earlier if there are warm-up entries before it.
+export const lineFrom = (db) => Object.keys(db.entries).reduce((m, d) => (d < m ? d : m), LINE_START);
+// What today asks for, most pressing first.
+export function todayCards(db, t) {
+  const y = addDays(t, -1), ask = nudged(db, t), bless = blessDue(t) ? blessOf(db, t) : null;
+  return [
+    ...(checkDue(db, t) ? [{ kind: 'check' }] : []),
+    ...db.goals.map((g) => ({ kind: 'due', g, s: turnOf(g, t) })).filter((x) => x.s.due),
+    ...(ask ? [{ kind: 'nudge', p: ask }] : []),
+    ...db.people.filter((p) => p.plan && p.plan >= addDays(t, -2)).sort((a, b) => (a.plan < b.plan ? -1 : 1)).map((p) => ({ kind: 'meetplan', p })),
+    ...db.goals.filter((g) => !g.pruned && !isDone(g) && g.plan && g.plan >= t).sort((a, b) => (a.plan < b.plan ? -1 : 1)).map((g) => ({ kind: 'plan', g })),
+    ...(canWrite(db.entries, y, t) && Object.keys(db.entries).length ? [{ kind: 'late', d: y }] : []), // only once the journal is in use
+    ...(bless ? [{ kind: 'bless', b: bless }] : []),
+  ];
 }
+// What happened on a day, apart from its entry.
+export function dayOf(db, d) {
+  const meets = db.meets.filter((m) => m.d === d), met = new Set(meets.map((m) => `Met ${metNames(db, m)}`));
+  const logs = db.goals.flatMap((g) => g.logs.filter((l) => l.d === d && !met.has(l.n)).map((l) => ({ g, note: l.n })));
+  return {
+    meets, movies: db.movies.filter((m) => m.d === d), plain: [...new Map(logs.filter((l) => !l.note).map((l) => [l.g.id, l.g])).values()], noted: logs.filter((l) => l.note),
+    done: db.goals.filter((g) => g.done === d), pruned: db.goals.filter((g) => g.pruned?.d === d),
+  };
+}
+
+// ---- Reading: breaks long text into short paragraphs. Words are never added, dropped or moved. ----
+const SHIFT = /^(after|then|later|tonight|at night|in the (morning|afternoon|evening)|this (morning|afternoon|evening)|by the time|on the way|but |anyway|when i got|next|tomorrow|one thing|for (health|work|career)|work |health|career|money|family|faith|overall|lepas|malam|petang|pagi|esok)\b/i;
+export function paragraphs(text) {
+  return text.split(/\n\s*\n|\n/).flatMap((part) => {
+    const out = [];
+    let cur = [];
+    for (const s of part.match(/[^.!?…]*(?:[.!?…]+["'”’)]*(?=\s|$)|[.!?…]+|$)/g).reduce((list, x) => { // a dot inside a word or number doesn't end the sentence
+      const open = list.length && !/[.!?…]["'”’)]*$/.test(list.at(-1).trimEnd()) || (list.length && x && !/^\s/.test(x));
+      if (open) list[list.length - 1] += x; else list.push(x);
+      return list;
+    }, []).map((x) => x.trim()).filter(Boolean)) {
+      if (cur.length >= 3 || (cur.length >= 2 && SHIFT.test(s))) { out.push(cur); cur = []; }
+      cur.push(s);
+    }
+    if (cur.length === 1 && out.length && out.at(-1).length < 3) out.at(-1).push(cur[0]); else if (cur.length) out.push(cur);
+    return out.map((p) => p.join(' '));
+  });
+}
+
+// ---- Movies ----
+export const moviesBy = (db, how, y) => db.movies.filter((m) => (how === 'best' ? m.r >= 4 : how === 'year' ? (m.d ?? '').startsWith(`${y}`) : true))
+  .sort((a, b) => (how === 'best' ? b.r - a.r : 0) || ((a.d ?? '') < (b.d ?? '') ? 1 : (a.d ?? '') > (b.d ?? '') ? -1 : b.at - a.at));
 
 // One event per project per day, so ten builds in an evening stay one dot on the line.
 export function addReleases(events, id, name, releases) {
@@ -237,7 +308,7 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 
 export function cleanGoal(g) {
   return {
-    id: safeId(g.id) || uid(), title: str(g.title, 120), unit: str(g.unit, 30), area: str(g.area, 30), rank: int(g.rank, 4), auto: g.auto === true, target: int(g.target, 9999), rhythm: int(g.rhythm, 365),
+    id: safeId(g.id) || uid(), title: str(g.title, 120), unit: str(g.unit, 30), area: str(g.area, 30), rank: int(g.rank, 4), auto: g.auto === true, target: int(g.target, 9999), every: everyOf(g), times: timesOf(g), next: str(g.next, 120),
     quest: /^\d{4}-Q[1-4]$/.test(g.quest) ? g.quest : null, start: day(g.start) || LINE_START, revived: day(g.revived), plan: day(g.plan), done: day(g.done),
     pruned: g.pruned && day(g.pruned.d) ? { d: g.pruned.d, why: str(g.pruned.why, 500) } : null,
     logs: list(g.logs).filter((l) => l && day(l.d)).map((l) => ({ d: l.d, n: str(l.n, 500) })).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)),
@@ -253,6 +324,9 @@ export function cleanPerson(p) {
 }
 export const cleanMeet = (m) => ({ id: safeId(m.id) || uid(), d: day(m.d), who: [...new Set(list(m.who).filter((x) => safeId(x)))], what: str(m.what, 200).trim() });
 export const cleanBless = (b) => ({ id: safeId(b.id) || uid(), y: Number.isInteger(b.y) && b.y > 1900 && b.y < 2200 ? b.y : 0, text: str(b.text, 300).trim(), at: Number.isFinite(b.at) ? b.at : 0 });
+export function cleanMovie(m) {
+  return { id: safeId(m.id) || uid(), title: str(m.title, 120).trim(), year: Number.isInteger(m.year) && m.year > 1870 && m.year < 2200 ? m.year : null, d: day(m.d), r: Math.min(5, Math.max(1, int(m.r, 5))), say: str(m.say, 300).trim(), photo: safeId(m.photo), at: Number.isFinite(m.at) ? m.at : 0 };
+}
 export function cleanProject(p) {
   return {
     id: safeId(p.id) || uid(), name: str(p.name, 60), repo: /^[\w.-]{1,100}$/.test(p.repo) ? p.repo : '',
@@ -262,7 +336,7 @@ export function cleanProject(p) {
 }
 
 export const EMPTY = () => ({
-  v: 1, install: uid(), welcomed: false, entries: {}, goals: [], events: {}, checks: {}, people: [], meets: [], blessings: [], nudge: null,
+  v: 1, install: uid(), welcomed: false, entries: {}, goals: [], events: {}, checks: {}, people: [], meets: [], blessings: [], movies: [], nudge: null,
   projects: [['TrenOk', 'LRT-Kelana-Jaya-Alert', 'Live'], ['FinanceHub', 'Finance-Hub', 'Live'], ['Notes', 'Notes', 'Live'], ['FitnessHub', 'FitnessHub', 'Live'], ['Guitar coach', 'guitar', 'Building'], ['LifeHub', 'LifeHub', 'Building']]
     .map(([name, repo, status]) => cleanProject({ id: repo, name, repo, status })),
   settings: { remind: true, time: '22:30', lock: false, lang: 'en-US', suggest: false, motion: true },
@@ -319,8 +393,12 @@ export function merge(db, file) {
     const b = raw && cleanBless(raw);
     if (b?.text && b.y && !out.blessings.some((x) => x.id === b.id || (x.y === b.y && x.text === b.text))) out.blessings.push(b);
   }
+  for (const raw of list(file.movies)) {
+    const m = raw && cleanMovie(raw);
+    if (m?.title && !out.movies.some((x) => x.id === m.id || (x.d === m.d && x.title.toLowerCase() === m.title.toLowerCase()))) out.movies.push(m);
+  }
   out.welcomed = true;
   return countJournal(out);
 }
-export const photoIds = (db) => [...Object.values(db.entries), ...db.people].map((x) => x.photo).filter(Boolean);
+export const photoIds = (db) => [...Object.values(db.entries), ...db.people, ...db.movies].map((x) => x.photo).filter(Boolean);
 export const exportFile = (db) => JSON.stringify({ app: 'LifeHub', savedAt: new Date().toISOString(), ...db });
