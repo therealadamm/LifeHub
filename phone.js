@@ -118,9 +118,15 @@ export async function findFilms(q) {
   const ask = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', origin: '*', generator: 'search', gsrsearch: `${q} film`, gsrlimit: '12', prop: 'pageimages|description', piprop: 'thumbnail', pithumbsize: '500', pilimit: '12', pilicense: 'any' });
   const r = await fetch(`https://en.wikipedia.org/w/api.php?${ask}`, { signal: AbortSignal.timeout(12000) });
   if (!r.ok) throw new Error('Wikipedia had a problem');
-  const pages = (await r.json()).query?.pages ?? [];
-  return pages.sort((a, b) => a.index - b.index).filter((p) => /\b(film|movie|anime|series|documentary)\b/i.test(p.description ?? '') && !/^(list of|film series)|\b(film series|franchise|actor|actress|director|soundtrack|character|festival|award)\b/i.test(`${p.title} ${p.description}`))
-    .map((p) => ({ title: p.title.replace(/ \((?:[^)]*\b)?(?:film|movie)\)$/i, ''), year: Number(p.description.match(/\b(18|19|20)\d\d\b/)?.[0]) || null, poster: p.thumbnail?.source ?? '' })).slice(0, 6);
+  return pickFilms((await r.json()).query?.pages ?? [], q);
+}
+// Keeps the films. Smaller films often have no short description, so a page named like the search counts too.
+export function pickFilms(pages, q) {
+  const words = q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [], named = (p) => words.every((w) => p.title.toLowerCase().includes(w));
+  const film = (p) => /\b(film|movie|anime|series|documentary)\b/i.test(`${p.description ?? ''} ${p.title.match(/\(.*\)/)?.[0] ?? ''}`);
+  const not = (p) => /^list of|\b(film series|franchise|actor|actress|director|soundtrack|album|song|character|festival|awards?|disambiguation)\b/i.test(`${p.title} ${p.description ?? ''}`);
+  return pages.filter((p) => !not(p) && (film(p) || (!p.description && named(p)))).sort((a, b) => named(b) - named(a) || a.index - b.index)
+    .map((p) => ({ title: p.title.replace(/ \((?:[^)]*\b)?(?:film|movie)\)$/i, ''), year: Number(`${p.title.match(/\(.*\)/)?.[0] ?? ''} ${p.description ?? ''}`.match(/\b(18|19|20)\d\d\b/)?.[0]) || null, poster: p.thumbnail?.source ?? '' })).slice(0, 6);
 }
 export async function getPoster(url) {
   if (!url.startsWith('https://upload.wikimedia.org/')) throw new Error('Not a poster');

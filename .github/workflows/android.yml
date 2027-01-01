@@ -30,7 +30,9 @@ jobs:
         run: |
           node --input-type=module -e "
           import { findFilms, getPoster } from './phone.js';
-          for (const q of ['Interstellar', 'Polis Evo', 'Spirited Away']) { const got = await findFilms(q); console.log(q, JSON.stringify(got)); const first = got.find((m) => m.poster); console.log('poster', (await getPoster(first.poster)).size, 'bytes'); }"
+          let found = 0;
+          for (const q of ['Interstellar', 'Polis Evo', 'Spirited Away', 'Munafik', 'Mat Kilau', 'Parasite']) { const got = await findFilms(q), m = got.find((x) => x.poster); console.log(q, got.map((x) => [x.title, x.year, !!x.poster].join(' ')).join(' | ') || 'nothing'); if (m && (await getPoster(m.poster)).size > 1000) found += 1; }
+          console.log(found, 'of 6 have a poster'); if (found < 3) process.exit(1);"
 
       - name: Collect the app's files
         run: |

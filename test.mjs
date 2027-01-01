@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import * as c from './core.js';
 import { turn } from './swipe.js';
+import { pickFilms } from './phone.js';
 
 process.env.TZ = 'Asia/Kuala_Lumpur'; // the build server runs on UTC
 
@@ -208,5 +209,8 @@ assert.equal(turn(120, 0, 390), -1);
 assert.equal(turn(-40, -0.6, 390), 1); // a quick flick is enough
 assert.equal(turn(-40, 0, 390), 0);
 assert.equal(turn(-60, 0.6, 390), 0); // pulled back before letting go
+
+// Poster search: films only, the closest name first, and small films with no description still show
+assert.deepEqual(pickFilms([{ index: 1, title: 'Evo (actor)', description: 'Malaysian actor' }, { index: 2, title: 'Gravity (2013 film)', description: '2013 film by Alfonso' }, { index: 3, title: 'Polis Evo' }, { index: 4, title: 'Polis Evo (soundtrack)' }, { index: 5, title: 'Something else' }], 'polis evo').map((m) => [m.title, m.year]), [['Polis Evo', null], ['Gravity', 2013]]);
 
 console.log('All tests passed');
